@@ -54,19 +54,35 @@ Browser A  <== WebRTC DataChannel (inputs, ready, hashes) ==>  Browser B
 
 ### 3.2 Rollback netcode (packages/netcode)
 
-- Input delay: 2 frames default, user-adjustable 0..5.
-- Max rollback: 8 frames; beyond that, stall with a "waiting for opponent" indicator.
-- Every tick: send local input + last 8 inputs (redundancy) with frame number.
-- Prediction = repeat opponent's last input.
-  On a mispredict for a past frame: restore snapshot, re-simulate to the current frame.
+`Session` is transport-agnostic: the app decodes DataChannel bytes and calls `receive(msg, now)`, calls `tick(localInput, now)` once per 60 Hz frame, and sends every message in the returned `out` list.
+
+- Frame model: `frame()` is the last simulated frame (0 = initial state).
+  Frame n is produced by consuming the inputs scheduled for frame n.
+  A local input pressed on the tick that advances to frame n is scheduled for frame `n + inputDelay`.
+  Frames `1..inputDelay` are neutral for both sides so the first frames need no exchange.
+- Input delay: 2 frames default, user-adjustable 0..5. Both peers must use the same value (sent in `START`).
+- Max rollback: 8 frames; a tick that would put the local sim more than 8 frames past the last confirmed remote input stalls with `stall = 'waiting'` and a "waiting for opponent" indicator.
+- Every tick (also when stalled) sends one `INPUT` message.
+  The window is `[max(1, min(localFrame, peerFrame) - 8) .. newestScheduledLocal]`, clamped to 16 entries, where `peerFrame` is derived from the newest input frame the peer has sent (its frame + delay at send time).
+  A fixed "last 8" window is not enough: a stalled peer can be missing inputs older than that, which deadlocks both sides.
+  The app should call `resendInputs()` on a timer while it is not ticking (e.g. hidden tab).
+- Prediction = repeat the opponent's last confirmed input.
+  Predicted values are written into the remote input ring so a later confirmation can detect the mispredict.
+  Rollback runs at the start of the next `tick()` (or on `resync()`): restore snapshot `frame - 1`, re-simulate to the current frame.
 - Snapshots: sim state is a single preallocated `Int32Array`.
-  Snapshot = `ringBuffer[frame % 16].set(state)`. Zero allocation during play.
-- Desync detection: each peer sends an FNV-1a hash of the state array every 30 frames.
-  On mismatch: end the match, show a "Desync" results state, log `{frame, localHash, remoteHash}`, and offer "Download replay".
-- Replay: both peers record the full input stream per match (2 x u16 per frame).
-  A replay file = `{ seed, characters, stage, inputs[] }` and can be re-run offline in Training to reproduce desyncs.
-- Clock sync: ping/pong over the DataChannel; the peer that is ahead skips a tick occasionally so both stay within 1 frame.
-- Disconnect: no packet for 3 s shows a "connection lost" overlay; 10 s = forfeit, other player wins.
+  Snapshot = `ringBuffer[frame % 16].set(state)` after every simulated frame. Zero allocation during play.
+- Sim events are emitted once per frame number: a frame re-simulated by rollback never re-emits events (rollback event dedupe).
+  Mispredicted events that were already emitted are not retracted; the presentation layer must tolerate this (short sounds/particles only, no state).
+- Desync detection: each peer hashes (FNV-1a over the state array) every 30th *confirmed* frame, taken from the snapshot ring, and sends `HASH`.
+  Checkpoints whose snapshot has already been overwritten are skipped by both sides.
+  On mismatch: `onDesync({frame, localHash, remoteHash})` fires once, the match ends in a "Desync" results state, and the client offers "Download replay".
+- Replay: both peers record the confirmed input stream per match (2 x u16 per frame, interleaved P1, P2 from frame 1).
+  Replay file = `{ version: 1, seed, characters, stage, inputDelay, inputs[] }`; `runReplay()` re-runs it offline in Training to reproduce desyncs.
+  Live rollback state must equal the offline replay of the same inputs (asserted by the harness).
+- Clock sync: a `PING` is sent every 30 frames with a u32 millisecond timestamp (`floor(performance.now())`), echoed by `PONG`; RTT is measured from it.
+  Frame advantage = `localFrame - (peerNewestInputFrame - inputDelay + RTT/2 in frames)`, smoothed with an EMA.
+  When the advantage exceeds 1 frame the ahead peer skips one tick (`stall = 'sync'`), at most once per 10 frames.
+- Disconnect: no packet for 3 s shows a "connection lost" overlay; 10 s = forfeit, other player wins (`connectionStatus(now)`).
   No reconnect in v1.
 
 ### 3.3 Deterministic simulation (packages/sim)

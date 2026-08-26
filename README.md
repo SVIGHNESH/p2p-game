@@ -18,3 +18,5 @@ pnpm typecheck
 ## Layout
 
 - `packages/sim` - deterministic simulation (Int32Array state, fixed-point math, data-driven characters in `characters/*.json`).
+- `packages/protocol` - binary DataChannel codec and Zod signaling schemas.
+- `packages/netcode` - transport-agnostic rollback `Session` (input delay, prediction, snapshot ring, desync hashes, clock sync, replay) with a two-peer latency/loss harness.

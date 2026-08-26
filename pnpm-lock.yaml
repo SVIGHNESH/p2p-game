@@ -15,6 +15,25 @@ importers:
         specifier: ^5.8.0
         version: 5.9.3
 
+  packages/netcode:
+    dependencies:
+      '@gamep2p/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@gamep2p/sim':
+        specifier: workspace:*
+        version: link:../sim
+    devDependencies:
+      '@types/node':
+        specifier: ^22.15.0
+        version: 22.20.1
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.1.0
+        version: 3.2.7(@types/node@22.20.1)
+
   packages/protocol:
     dependencies:
       zod:
