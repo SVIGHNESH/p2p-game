@@ -281,7 +281,7 @@ gamep2p/
   Missing `external-ip` makes coturn advertise the private VPC IP and relay silently fails.
 - Secrets in `deploy/.env` (template `.env.example`): `DOMAIN`, `EIP`, `PRIVATE_IP`, `TURN_SECRET`, `IMAGE`.
 - Host bootstrap: `deploy/ec2-setup.sh` installs Docker CE, fetches the compose files into `/opt/gamep2p`, fills `EIP`/`PRIVATE_IP` from IMDSv2 and generates `TURN_SECRET`; the operator sets `DOMAIN` and runs `docker compose up -d`.
-- GitHub Actions: `ci.yml` (push to main / PRs) runs typecheck, tests, build and a Docker build smoke on Node from `.nvmrc`.
+- GitHub Actions: `ci.yml` (push to main / PRs) runs typecheck, tests, build and a Docker build smoke on Node from `.nvmrc`, plus an `e2e` job running the Playwright suite from section 10.
   `deploy.yml` (tags `v*` or manual) builds and pushes `ghcr.io/<repo>` with semver/latest/sha tags, then SSHes to the host (`EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY` secrets, `production` environment) and runs `docker compose pull app && up -d`.
 
 ## 10. Testing
@@ -289,7 +289,9 @@ gamep2p/
 - `sim`: unit tests for frame data and hit resolution; determinism test runs 10k random-input frames twice and compares hashes; overflow test asserts all math stays in i32 range at extreme positions/velocities.
 - `netcode`: two-peer harness with injected latency/jitter/loss, asserts final state arrays are equal; rollback event-dedupe test.
 - `server`: Fastify inject tests for room lifecycle, origin check, token gating on `/ice-config`.
-- E2E: Playwright, two contexts, create/join room, DataChannel connects via **host candidates only** (no TURN in CI), round starts.
+- E2E: Playwright (`apps/web/e2e`, `pnpm --filter @gamep2p/web e2e`) against the built bundle served by the built signaling server on one origin (`playwright.config.ts` starts `apps/server/dist` on port 4173 with `STATIC_DIR=../web/dist`).
+  Specs: local versus and training start a fight and Esc returns to the title; a synthetic replay file plays back with pause/step/speed and a malformed file shows the error line; two contexts create/join a room via the invite link, the DataChannel connects via **host candidates only** (no TURN in CI), both peers pick/ready and the round starts on both.
+  Locally `PLAYWRIGHT_CHROMIUM=/usr/bin/chromium` drives a system browser; CI's `e2e` job installs Playwright's Chromium and uploads traces on failure.
 - Manual: real cross-network test (hotspot vs home Wi-Fi) to validate TURN, verified relayed and direct paths both work.
 
 ## 11. Milestones
