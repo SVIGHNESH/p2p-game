@@ -85,7 +85,12 @@ Browser A  <== WebRTC DataChannel (inputs, ready, hashes) ==>  Browser B
   - Juggle gravity: base gravity + 1/64 px per additional airborne hit, so long juggles fall out.
   - Hitstun decays 1 frame per hit after the 4th.
   - Wall/corner: pushback transfers to attacker when defender is at the wall.
-- Systems: walk, back-dash, dash, jump, block (hold back; high/mid/low), throws (LP+RP, break with matching button in 8 f), KO, round timer, sudden death.
+- Systems: walk, back-dash, dash (double-tap forward/back within 10 f), jump, block (hold back; high/mid/low: highs whiff on crouchers, lows hit standing block, mids hit crouch block), throws (LP+RP, tech with LP or RP within 8 f), KO, round timer, sudden death.
+- Cancels only trigger on contact (hit or block), never on whiff, so cancel chains are a reward for landing the first hit.
+- Input buffer: a button pressed during the last 4 frames of recovery/blockstun/getup fires on the first actionable frame.
+- Round draw (double KO or equal HP at time over) awards a round to both players.
+  If that makes both reach the win target, a sudden-death round is played at 20% HP.
+- Hitstop freezes the whole sim (both players) for the move's `hitstop` frames; buffered presses still register during hitstop.
 - Data-driven characters: `characters/*.json` validated with a Zod schema at load; invalid frame data throws.
   The sim never hardcodes a character.
 - Sim emits events `{ frame, type, ... }` (hit, block, whiff, ko).
@@ -93,7 +98,7 @@ Browser A  <== WebRTC DataChannel (inputs, ready, hashes) ==>  Browser B
 
 ## 4. Gameplay spec (v1)
 
-- 2 characters at launch (rushdown, grappler), 4 stretch.
+- 2 characters at launch: **Kael** (rushdown) and **Brak** (grappler), 4 stretch.
 - Best of 3 rounds, 99 s rounds, sudden death on double KO.
 - Inputs: 4 directions + 4 attack buttons (LP, RP, LK, RK) + throw (LP+RP). Naming is internal; rename before any public release.
 - Move list per character: ~12 normals, 4-6 specials, 1 throw, 1 "burst" super at <25% health.
