@@ -151,7 +151,7 @@ export class OnlineMatch {
     this.worker.onmessage = (ev: MessageEvent<FromWorker>) => {
       const m = ev.data;
       if (m.type === 'frame') h.onFrame(m.state, m.events);
-      else if (m.type === 'send') link.send(m.bytes);
+      else if (m.type === 'send') { const dc = this.gameChannel; if (dc?.readyState === 'open') dc.send(m.bytes as Uint8Array<ArrayBuffer>); }
       else if (m.type === 'stats') h.onStats(m.stats);
       else if (m.type === 'closed') h.onPeerLeft();
       else if (m.type === 'replay') this.replayWaiters.splice(0).forEach((w) => w(m.replay));
@@ -161,19 +161,30 @@ export class OnlineMatch {
       type: 'start-online', seed, chars: [CHARACTERS[p1], CHARACTERS[p2]], local, inputDelay,
       characters: [CHARACTER_IDS.indexOf(p1), CHARACTER_IDS.indexOf(p2)],
     } satisfies ToWorker);
-    // Preferred: the worker owns the channel, so game traffic never waits on the main thread.
-    // Fallback (Firefox/Safari): bytes are bridged through postMessage in both directions.
+    // Preferred: the worker owns a fresh game channel, so game traffic never waits on the main thread.
+    // Fallback (Firefox/Safari refuse the transfer): the main thread bridges the game channel's
+    // bytes through postMessage in both directions.
     let bridged = true;
-    const taken = link.takeChannel();
-    if (taken) {
-      if (transferChannel(this.worker, taken)) bridged = false;
-      else link.restoreChannel(taken);
+    const game = link.openGameChannel();
+    if (game) {
+      if (transferChannel(this.worker, game)) bridged = false;
+      else this.bridge(game);
     }
     this.bridged = bridged;
-    link.rebind({ onPeerLeft: () => h.onPeerLeft(), onData: bridged ? (b) => this.receive(b) : () => {} });
+    // Lobby traffic during a match is ignored; the peer leaving still surfaces through the lobby channel.
+    link.rebind({ onPeerLeft: () => h.onPeerLeft(), onData: () => {} });
   }
 
+
   private readonly replayWaiters: Array<(r: Replay) => void> = [];
+  private gameChannel: RTCDataChannel | null = null;
+
+  private bridge(dc: RTCDataChannel): void {
+    this.gameChannel = dc;
+    dc.binaryType = 'arraybuffer';
+    dc.onmessage = (ev) => this.receive(new Uint8Array(ev.data as ArrayBuffer));
+    dc.onclose = () => this.h.onPeerLeft();
+  }
 
   /** Confirmed input stream recorded so far; must be awaited before stop(). */
   replay(): Promise<Replay> {
@@ -210,6 +221,7 @@ export class OnlineMatch {
     if (this.fallback) clearInterval(this.fallback);
     this.worker.postMessage({ type: 'stop' } satisfies ToWorker);
     this.worker.terminate();
+    if (this.gameChannel) { this.gameChannel.onclose = null; this.gameChannel.close(); this.gameChannel = null; }
   }
 }
 

@@ -218,7 +218,7 @@ function InputDisplay({ inputs }: { inputs: [number, number] }) {
 function NetBadge({ stats, local, bridged }: { stats: NetStats; local: 0 | 1; bridged: boolean }) {
   const bad = stats.status !== 'ok' || stats.stall === 'waiting';
   return (
-    <div className="pointer-events-none absolute bottom-3 left-4 flex items-center gap-3 font-mono text-[11px] uppercase tracking-widest">
+    <div data-testid="net-badge" data-bridged={bridged ? 'true' : 'false'} className="pointer-events-none absolute bottom-3 left-4 flex items-center gap-3 font-mono text-[11px] uppercase tracking-widest">
       <span className={local === 0 ? 'text-p1' : 'text-p2'}>You P{local + 1}</span>
       <span className={stats.rtt > 120 ? 'text-p1' : 'text-mist'}>{stats.rtt} ms</span>
       <span className="text-mist">rb {stats.rollbacks}</span>

@@ -35,6 +35,18 @@ test('two peers create/join a room and start a match in lockstep', async ({ brow
   await expect(a.getByText(/^kael$/i).first()).toBeVisible();
   await expect(b.getByText(/^brak$/i).first()).toBeVisible();
 
+  // SPEC 5.1: on Chromium the game channel is transferred into the Worker (no main-thread bridge),
+  // and both peers keep stepping in lockstep over it.
+  for (const page of [a, b]) {
+    const badge = page.getByTestId('net-badge');
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveAttribute('data-bridged', 'false');
+  }
+  const timerOf = (page: typeof a) => page.getByText(/^\d\d$/).first().innerText();
+  const before = await Promise.all([timerOf(a), timerOf(b)]);
+  await expect.poll(() => timerOf(a), { timeout: 20_000 }).not.toBe(before[0]);
+  await expect.poll(() => timerOf(b), { timeout: 20_000 }).not.toBe(before[1]);
+
   await ctxA.close();
   await ctxB.close();
 });

@@ -4,6 +4,9 @@ import { SignalingClient, fetchIceConfig, type RoomRef } from './signaling.js';
 export type LobbyStage = 'signaling' | 'waiting' | 'ice' | 'connected' | 'failed';
 export type PathKind = 'direct' | 'relayed' | 'unknown';
 
+/** First SCTP stream id used for negotiated game channels; the in-band lobby channel takes id 0. */
+const GAME_CHANNEL_BASE_ID = 16;
+
 export interface PeerHandlers {
   onStage(stage: LobbyStage, detail?: string): void;
   onSlot(slot: 1 | 2): void;
@@ -13,7 +16,8 @@ export interface PeerHandlers {
 }
 
 /**
- * One WebRTC peer link: signaling WS -> RTCPeerConnection -> unreliable, unordered DataChannel.
+ * One WebRTC peer link: signaling WS -> RTCPeerConnection -> a reliable `lobby` DataChannel owned
+ * by the main thread plus one negotiated, unreliable `game` channel per match (see `openGameChannel`).
  * P1 (slot 1) is always the offerer; P2 answers. Either side may arrive first: P1 waits for
  * `peer-joined` before offering, P2 waits for the offer.
  */
@@ -23,6 +27,8 @@ export class PeerLink {
   private sig: SignalingClient;
   private pc: RTCPeerConnection | null = null;
   private dc: RTCDataChannel | null = null;
+  /** Matches started on this connection; each opens a fresh negotiated `game` channel. */
+  private matches = 0;
   private pendingIce: RTCIceCandidateInit[] = [];
   private closed = false;
 
@@ -101,8 +107,9 @@ export class PeerLink {
   private async offer(): Promise<void> {
     const pc = this.pc!;
     this.h.onStage('ice');
-    // Game traffic: no retransmits, no ordering. Redundant INPUT windows cover loss.
-    this.attachChannel(pc.createDataChannel('game', { ordered: false, maxRetransmits: 0 }));
+    // Lobby traffic (SELECT/READY/START/REMATCH/BYE) is reliable and ordered; the unreliable game
+    // channel is opened per match by `openGameChannel()` so it can be transferred to the Worker.
+    this.attachChannel(pc.createDataChannel('lobby'));
     await pc.setLocalDescription(await pc.createOffer());
     this.sig.send({ type: 'offer', sdp: pc.localDescription!.toJSON() as never });
   }
@@ -140,29 +147,18 @@ export class PeerLink {
   }
 
   /**
-   * Detach the DataChannel so it can be transferred to a Worker (Chromium 138+). After this the
-   * link no longer receives or sends game data; `onPeerLeft` still fires from the connection state.
+   * Open the unreliable, unordered game channel for the next match. Both peers create it with
+   * `negotiated: true` and the same id (no SDP round trip), and the main thread never sends or
+   * receives on it, which is what lets Chromium 138+ transfer it into the Worker. Game traffic
+   * carries redundant INPUT windows, so no retransmits and no ordering.
    */
-  takeChannel(): RTCDataChannel | null {
-    const dc = this.dc;
-    if (!dc) return null;
-    dc.onmessage = null;
-    dc.onclose = null;
-    dc.onopen = null;
-    this.dc = null;
-    if (this.pc) this.pc.onconnectionstatechange = () => {
-      const s = this.pc?.connectionState;
-      if ((s === 'failed' || s === 'closed' || s === 'disconnected') && !this.closed) this.h.onPeerLeft();
-    };
-    return dc;
+  openGameChannel(): RTCDataChannel | null {
+    if (!this.pc || this.pc.connectionState === 'closed') return null;
+    const id = GAME_CHANNEL_BASE_ID + this.matches++;
+    return this.pc.createDataChannel('game', { negotiated: true, id, ordered: false, maxRetransmits: 0 });
   }
 
-  /** Undo `takeChannel()` when the transfer was refused (DataCloneError on non-Chromium). */
-  restoreChannel(dc: RTCDataChannel): void {
-    this.attachChannel(dc, false);
-  }
-
-  /** True while this link still owns an open DataChannel (false after a Worker transfer or close). */
+  /** True while the lobby channel is open (false once the peer or this side closed). */
   hasChannel(): boolean {
     return this.dc?.readyState === 'open';
   }

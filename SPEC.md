@@ -162,18 +162,20 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
   The answerer may see `ondatachannel` with the channel already `open`, so "connected" is derived from `readyState`, not only `onopen`.
   Once the channel opens the signaling socket is closed with `leave`; the room stays alive on the server only for the other peer's socket.
 - Path detection reads `getStats()` after open: the selected candidate pair is `relayed` if either candidate is `relay`, else `direct`.
-- Worker ownership: the sim Worker runs the netcode `Session`; the main thread posts the local input mask and forwards DataChannel bytes both ways (`net` in, `send` out).
-  Bridging costs two main-thread hops per direction, which is only a problem when the main thread is starved (e.g. software GL).
-  Chromium 138+ can transfer an `RTCDataChannel` into a Worker, but only at creation, before any `send()` or received message; a channel that carried the lobby handshake is refused with `DataCloneError`.
-  So the intended design is: transfer the channel to the Worker as soon as it is created and run `SELECT`/`READY`/`START` from the Worker too; the current build still bridges and shows `bridged` in the net badge.
-  Firefox/Safari always bridge.
+- Two channels per connection.
+  P1's offer carries a reliable, ordered `lobby` channel that the main thread owns for the whole session: `SELECT`/`READY`/`START` in the lobby, `REMATCH`/`BYE`/`START` on the online Results screen, and peer-left detection (its `close` fires `onPeerLeft`).
+  Each match then opens a fresh `game` channel with `negotiated: true` and a shared id (`16 + match index`, both peers create it locally, no SDP round trip), `ordered: false`, `maxRetransmits: 0`; redundant INPUT windows cover loss.
+- Worker ownership: the sim Worker runs the netcode `Session` and, on Chromium 138+, owns the `game` channel outright.
+  The main thread never sends or receives on the game channel, which is the condition for transferring an `RTCDataChannel` into a Worker (it is refused with `DataCloneError` after any traffic), so `OnlineMatch` transfers it right after `createDataChannel`.
+  Where the transfer is refused (Firefox/Safari) the main thread bridges the game channel's bytes through `postMessage` both ways (`net` in, `send` out), costing two main-thread hops per direction; the net badge then shows `bridged` (`data-bridged` on the badge is asserted `false` by the online E2E on Chromium).
+  Stopping the match terminates the Worker, which closes that match's game channel; the peer's Worker reports `closed`, which only ends the fight if it has not already ended.
 - The Worker applies rollbacks on receipt of an INPUT (`resync()`), not only at the next tick, and re-sends the redundant input window every 50 ms while stalled.
 - Net badge (bottom-left in online fights): local slot, RTT, rollbacks in the last second, and `waiting for opponent` / `connection lost` while stalled.
   `forfeit` (10 s silence) or peer `leave`/channel close ends the match with the local player as winner; a hash mismatch ends it as `desync detected` with no winner.
 - Online input: the local player always uses the P1 bindings / pad 0, whichever slot they hold.
 - Escape during an online fight opens a Disconnect confirm instead of quitting immediately.
-- Rematch (`src/ui/OnlineResults.tsx`): after a completed online match the DataChannel stays open and the results screen holds a vote.
-  Choosing Rematch sends `REMATCH` every 300 ms until the screen unmounts (the channel is unreliable, and a peer that voted first still needs ours).
+- Rematch (`src/ui/OnlineResults.tsx`): after a completed online match the lobby channel stays open and the results screen holds a vote.
+  Choosing Rematch sends `REMATCH` every 300 ms over the lobby channel until the screen unmounts (a peer that voted first still needs ours to know both agreed).
   When P1 has seen both votes it sends `START` with a fresh seed and P1's input delay five times, 60 ms apart, and both peers re-enter the fight with the same characters and slots.
   Back to title sends `BYE`; receiving `BYE` (or the connection dropping) shows `Opponent left` and removes the Rematch option.
   Matches that ended by `opponent left` / `opponent disconnected` / `desync detected` offer no rematch.
