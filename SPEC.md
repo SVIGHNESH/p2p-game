@@ -148,16 +148,24 @@ Rules: 2 peers max per room, rooms expire after 10 min idle, in-memory store.
 ## 7. Protocol (packages/protocol)
 
 DataChannel binary messages (`Uint8Array`, little-endian):
-- `0x01 INPUT`: frame u32, count u8, inputs[count] u16
-- `0x02 PING` / `0x03 PONG`: timestamp u32
-- `0x04 HASH`: frame u32, hash u32
-- `0x05 SELECT`: character u8, stage u8
+- `0x01 INPUT`: frame u32, count u8 (1..16), inputs[count] u16.
+  `frame` is the frame of `inputs[0]`; inputs are consecutive ascending frames (oldest first), so the newest input is at `frame + count - 1`.
+- `0x02 PING` / `0x03 PONG`: timestamp u32 (sender's ms clock, wraps; PONG echoes the PING value).
+- `0x04 HASH`: frame u32, hash u32 (FNV-1a of the state array after that frame's step).
+- `0x05 SELECT`: character u8, stage u8 (index into the roster/stage list).
 - `0x06 READY`
 - `0x07 START`: seed u32, inputDelay u8
 - `0x08 REMATCH`
 - `0x09 BYE`
 
+Framing: one message per DataChannel datagram; decoders reject unknown types, truncated payloads, and trailing bytes.
+The encoder is preallocated (returns a view into a reused buffer) so the 60 Hz send path allocates nothing.
+
 Signaling messages are JSON validated with Zod; types shared by both apps.
+- Client -> server: `join`, `offer`, `answer`, `ice`, `leave`.
+- Server -> client: `slot { slot: 1|2, peerPresent }`, `peer-joined { slot }`, `offer`, `answer`, `ice` (relayed verbatim), `leave { slot }`, `error { code, message }`.
+- Error codes: `room-not-found`, `room-full`, `bad-token`, `bad-message`, `rate-limited`, `not-joined`.
+- Room codes: 6 chars from `A-HJ-NP-Z2-9` (no 0/O/1/I). Invalid JSON or schema failures close nothing but are ignored server-side and answered with `error bad-message`.
 
 ## 8. Repo layout
 
