@@ -51,6 +51,10 @@ Browser A  <== WebRTC DataChannel (inputs, ready, hashes) ==>  Browser B
 4. P1 sends `START { seed: u32, inputDelay: u8 }`.
    Both peers set frame = 0 and begin ticking on receipt.
    P1's `inputDelay` setting wins for the match.
+   The channel is unreliable, so `SELECT`+`READY` are re-sent every 300 ms while ready and `START` is sent 5 times 60 ms apart; receivers ignore repeats.
+   P2 never sends `START`; a stray `START` from P2 is ignored.
+5. Room identity travels in the URL hash (`#room=CODE&token=...`), so the token never appears in server access logs or referrers.
+   Opening an invite link lands directly in the lobby and joins.
 
 ### 3.2 Rollback netcode (packages/netcode)
 
@@ -138,6 +142,26 @@ Browser A  <== WebRTC DataChannel (inputs, ready, hashes) ==>  Browser B
 - Renderer/HUD read only that snapshot: the sim owns all gameplay state, the renderer owns only cosmetic state (sparks, shake, banners).
   Intro banners key off the `PreRound -> Fight` phase transition, not the `round_start` event (which fires at the start of pre-round).
 
+### 5.1.1 Online transport (apps/web/src/net)
+
+- `PeerLink` owns the signaling WebSocket and one `RTCPeerConnection` with a single DataChannel `game` (`ordered: false, maxRetransmits: 0`).
+  P1 (slot 1) always offers, either on `slot { peerPresent: true }` or on `peer-joined`; P2 answers.
+  ICE candidates that arrive before the remote description are queued and flushed after it is set.
+  The answerer may see `ondatachannel` with the channel already `open`, so "connected" is derived from `readyState`, not only `onopen`.
+  Once the channel opens the signaling socket is closed with `leave`; the room stays alive on the server only for the other peer's socket.
+- Path detection reads `getStats()` after open: the selected candidate pair is `relayed` if either candidate is `relay`, else `direct`.
+- Worker ownership: the sim Worker runs the netcode `Session`; the main thread posts the local input mask and forwards DataChannel bytes both ways (`net` in, `send` out).
+  Bridging costs two main-thread hops per direction, which is only a problem when the main thread is starved (e.g. software GL).
+  Chromium 138+ can transfer an `RTCDataChannel` into a Worker, but only at creation, before any `send()` or received message; a channel that carried the lobby handshake is refused with `DataCloneError`.
+  So the intended design is: transfer the channel to the Worker as soon as it is created and run `SELECT`/`READY`/`START` from the Worker too; the current build still bridges and shows `bridged` in the net badge.
+  Firefox/Safari always bridge.
+- The Worker applies rollbacks on receipt of an INPUT (`resync()`), not only at the next tick, and re-sends the redundant input window every 50 ms while stalled.
+- Net badge (bottom-left in online fights): local slot, RTT, rollbacks in the last second, and `waiting for opponent` / `connection lost` while stalled.
+  `forfeit` (10 s silence) or peer `leave`/channel close ends the match with the local player as winner; a hash mismatch ends it as `desync detected` with no winner.
+- Online input: the local player always uses the P1 bindings / pad 0, whichever slot they hold.
+- Escape during an online fight opens a Disconnect confirm instead of quitting immediately.
+- Input delay is stored in `localStorage` key `gamep2p.inputDelay.v1` (0..5, default 2); P1's value is used for the match.
+
 ### 5.2 UX (must look professional)
 
 Design: dark arena aesthetic, charcoal `#0B0D12` base, `#FF3B3B` (P1), `#3B82FF` (P2), gold `#F5C542` for KO/timer.
@@ -147,8 +171,9 @@ Motion: animated screen transitions, health bars with delayed ghost bar, hit spa
 Screens:
 1. **Loading** - preloads atlases with a progress bar (assets served Brotli by Caddy; budget < 30 MB).
 2. **Title** - logo, animated background, Play Online / Local / Training / Settings.
-3. **Online lobby** - Create room (6-char code + copy) / Join room.
-   Shows: signaling -> ICE -> connected (direct / relayed) + RTT.
+3. **Online lobby** - Create room (6-char code + copy invite link) / Join room (paste invite link).
+   Shows: signaling -> waiting for opponent -> connecting P2P -> connected (direct / relayed).
+   Fighter pick and ready-up live on the same screen (v1 merges character select into the lobby); the opponent's pick and ready state update live.
 4. **Character select** - split grid, simultaneous pick, ready-up, portrait reveal.
 5. **Stage select** - 3 stages with parallax (milestone 3 may ship with 1, see risks).
 6. **Fight** - Pixi canvas + React HUD (health, round pips, timer, combo counter, input display in training).

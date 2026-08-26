@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Arena, VIEW_H, VIEW_W } from '../render/arena.js';
-import { hudFrom, LocalMatch, type CharacterId, type HudState } from '../match.js';
+import { hudFrom, LocalMatch, OnlineMatch, type CharacterId, type HudState } from '../match.js';
+import type { OnlineStart } from './Lobby.js';
+import type { NetStats } from '../worker/messages.js';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
 
-interface Props { p1: CharacterId; p2: CharacterId; seed: number; training: boolean; onEnd: (winner: number) => void; onQuit: () => void }
+interface Props { p1: CharacterId; p2: CharacterId; seed: number; training: boolean; online?: OnlineStart; onEnd: (winner: number, reason?: string) => void; onQuit: () => void }
 
 const PHASE_MATCH_END = 3;
 
-export function Fight({ p1, p2, seed, training, onEnd, onQuit }: Props) {
+export function Fight({ p1, p2, seed, training, online, onEnd, onQuit }: Props) {
+  const [stats, setStats] = useState<NetStats | null>(null);
+  const [confirmQuit, setConfirmQuit] = useState(false);
+  const [bridged, setBridged] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const [hud, setHud] = useState<HudState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -20,13 +25,13 @@ export function Fight({ p1, p2, seed, training, onEnd, onQuit }: Props) {
     const el = host.current!;
     const arena = new Arena();
     arena.showBoxes = training;
-    let match: LocalMatch | null = null;
+    let match: LocalMatch | OnlineMatch | null = null;
     let alive = true;
     let endTimer: ReturnType<typeof setTimeout> | null = null;
     arena.init(el).then(() => {
       if (!alive) { arena.destroy(); return; }
-      match = new LocalMatch(p1, p2, seed, {
-        onFrame(state, events) {
+      const handlers = {
+        onFrame(state: Int32Array, events: Parameters<Arena['render']>[1]) {
           arena.render(state, events);
           const h = hudFrom(state);
           setHud(h);
@@ -36,19 +41,38 @@ export function Fight({ p1, p2, seed, training, onEnd, onQuit }: Props) {
           }
         },
         onError: setError,
-      });
+        onPeerLeft() {
+          if (!ended.current) { ended.current = true; onEnd(online!.local, 'opponent left'); }
+        },
+        onStats(s: NetStats) {
+          setStats(s);
+          if (ended.current) return;
+          if (s.desynced) { ended.current = true; onEnd(-1, 'desync detected'); }
+          else if (s.status === 'forfeit') { ended.current = true; onEnd(online!.local, 'opponent disconnected'); }
+        },
+      };
+      if (online) {
+        match = new OnlineMatch(p1, p2, seed, online.inputDelay, online.local, online.link, handlers);
+        setBridged(match.bridged);
+      } else {
+        match = new LocalMatch(p1, p2, seed, handlers);
+      }
       arena.setCharacters(match.chars);
       match.start();
       // Input display for training: mirror what the poller samples.
       if (training) {
-        const id = setInterval(() => setInputs(match!.sampleForDisplay()), 33);
+        const id = setInterval(() => setInputs((match as LocalMatch).sampleForDisplay()), 33);
         el.dataset['inputTimer'] = String(id);
       }
     });
     const fit = () => setScale(Math.min(window.innerWidth / VIEW_W, window.innerHeight / VIEW_H));
     fit();
     window.addEventListener('resize', fit);
-    const onKey = (e: KeyboardEvent) => { if (e.code === 'Escape') onQuit(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Escape') return;
+      if (!online) return onQuit();
+      setConfirmQuit((c) => !c);
+    };
     window.addEventListener('keydown', onKey);
     return () => {
       alive = false;
@@ -59,7 +83,7 @@ export function Fight({ p1, p2, seed, training, onEnd, onQuit }: Props) {
       match?.stop();
       if (match) arena.destroy();
     };
-  }, [p1, p2, seed, training, onEnd, onQuit]);
+  }, [p1, p2, seed, training, online, onEnd, onQuit]);
 
   return (
     <div className="flex h-full w-full items-center justify-center bg-black">
@@ -67,8 +91,21 @@ export function Fight({ p1, p2, seed, training, onEnd, onQuit }: Props) {
         <div ref={host} className="absolute inset-0" />
         {hud && <Hud hud={hud} p1={p1} p2={p2} />}
         {training && <InputDisplay inputs={inputs} />}
+        {online && stats && <NetBadge stats={stats} local={online.local} bridged={bridged} />}
+        {confirmQuit && (
+          <div className="absolute inset-0 flex items-center justify-center bg-black/70">
+            <div className="border-2 border-gold bg-ink-2 px-10 py-8 text-center">
+              <div className="display text-5xl text-white">DISCONNECT?</div>
+              <div className="mt-1 text-xs uppercase tracking-widest text-mist">You forfeit the match</div>
+              <div className="mt-6 flex justify-center gap-4">
+                <button onClick={onQuit} className="display border border-p1 px-6 py-1 text-2xl text-p1 hover:bg-p1 hover:text-white">LEAVE</button>
+                <button onClick={() => setConfirmQuit(false)} className="display border border-white/30 px-6 py-1 text-2xl text-white hover:border-gold hover:text-gold">STAY</button>
+              </div>
+            </div>
+          </div>
+        )}
         {error && <div className="absolute inset-x-0 top-1/2 bg-p1/90 p-4 text-center font-mono text-sm">{error}</div>}
-        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60"><kbd>Esc</kbd> quit</div>
+        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60"><kbd>Esc</kbd> {online ? 'disconnect' : 'quit'}</div>
       </div>
     </div>
   );
@@ -128,6 +165,19 @@ function InputDisplay({ inputs }: { inputs: [number, number] }) {
           ))}
         </div>
       ))}
+    </div>
+  );
+}
+
+function NetBadge({ stats, local, bridged }: { stats: NetStats; local: 0 | 1; bridged: boolean }) {
+  const bad = stats.status !== 'ok' || stats.stall === 'waiting';
+  return (
+    <div className="pointer-events-none absolute bottom-3 left-4 flex items-center gap-3 font-mono text-[11px] uppercase tracking-widest">
+      <span className={local === 0 ? 'text-p1' : 'text-p2'}>You P{local + 1}</span>
+      <span className={stats.rtt > 120 ? 'text-p1' : 'text-mist'}>{stats.rtt} ms</span>
+      <span className="text-mist">rb {stats.rollbacks}</span>
+      {bridged && <span className="text-mist/60">bridged</span>}
+      {bad && <span className="animate-pulse text-p1">{stats.status === 'ok' ? 'waiting for opponent' : 'connection lost'}</span>}
     </div>
   );
 }

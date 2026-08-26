@@ -1,5 +1,6 @@
 import { S_HITSTOP, S_PHASE, S_P1_WINS, S_P2_WINS, S_ROUND, S_TIMER, S_MATCH_WINNER, P_HP, P_COMBO, MAX_HP, pbase, parseCharacter, type Character, type SimEvent } from '@gamep2p/sim';
-import type { FromWorker, ToWorker } from './worker/messages.js';
+import type { FromWorker, NetStats, ToWorker } from './worker/messages.js';
+import type { PeerLink } from './net/peer.js';
 import { InputPoller } from './input/poller.js';
 import { loadBindings } from './input/bindings.js';
 import kaelJson from '@gamep2p/sim/characters/kael.json';
@@ -62,7 +63,7 @@ export class LocalMatch {
     this.worker.onmessage = (ev: MessageEvent<FromWorker>) => {
       const m = ev.data;
       if (m.type === 'frame') h.onFrame(m.state, m.events);
-      else h.onError(m.message);
+      else if (m.type === 'error') h.onError(m.message);
     };
     this.post({ type: 'start', seed, chars: [CHARACTERS[p1], CHARACTERS[p2]] });
   }
@@ -99,6 +100,98 @@ export class LocalMatch {
     cancelAnimationFrame(this.raf);
     if (this.fallback) clearInterval(this.fallback);
     this.post({ type: 'stop' });
+    this.worker.terminate();
+  }
+}
+
+export interface OnlineMatchHandlers extends MatchHandlers {
+  onStats(stats: NetStats): void;
+  onPeerLeft(): void;
+}
+
+/** Transfer the DataChannel into the worker where supported; returns false to fall back to bridging. */
+function transferChannel(worker: Worker, dc: RTCDataChannel): boolean {
+  try {
+    worker.postMessage({ type: 'channel', dc } satisfies ToWorker, [dc as unknown as Transferable]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Online match: the Worker runs the netcode Session; this controller pumps local input,
+ * forwards DataChannel bytes both ways, and relays net stats to the HUD.
+ */
+export class OnlineMatch {
+  readonly chars: [Character, Character];
+  private readonly worker: Worker;
+  private readonly poller: InputPoller;
+  private detach: (() => void) | null = null;
+  private raf = 0;
+  private fallback: ReturnType<typeof setInterval> | null = null;
+  private last = -1;
+
+  constructor(
+    p1: CharacterId, p2: CharacterId, seed: number, inputDelay: number,
+    readonly local: 0 | 1, private readonly link: PeerLink, private readonly h: OnlineMatchHandlers,
+  ) {
+    this.chars = [parseCharacter(CHARACTERS[p1]), parseCharacter(CHARACTERS[p2])];
+    this.poller = new InputPoller(loadBindings());
+    this.worker = new Worker(new URL('./worker/sim.worker.ts', import.meta.url), { type: 'module' });
+    this.worker.onmessage = (ev: MessageEvent<FromWorker>) => {
+      const m = ev.data;
+      if (m.type === 'frame') h.onFrame(m.state, m.events);
+      else if (m.type === 'send') link.send(m.bytes);
+      else if (m.type === 'stats') h.onStats(m.stats);
+      else if (m.type === 'closed') h.onPeerLeft();
+      else if (m.type === 'error') h.onError(m.message);
+    };
+    this.worker.postMessage({
+      type: 'start-online', seed, chars: [CHARACTERS[p1], CHARACTERS[p2]], local, inputDelay,
+      characters: [CHARACTER_IDS.indexOf(p1), CHARACTER_IDS.indexOf(p2)],
+    } satisfies ToWorker);
+    // Preferred: the worker owns the channel, so game traffic never waits on the main thread.
+    // Fallback (Firefox/Safari): bytes are bridged through postMessage in both directions.
+    let bridged = true;
+    const taken = link.takeChannel();
+    if (taken) {
+      if (transferChannel(this.worker, taken)) bridged = false;
+      else link.restoreChannel(taken);
+    }
+    this.bridged = bridged;
+    link.rebind({ onPeerLeft: () => h.onPeerLeft(), onData: bridged ? (b) => this.receive(b) : () => {} });
+  }
+
+  /** True when DataChannel bytes go through the main thread instead of the worker. */
+  readonly bridged: boolean;
+
+  /** Feed raw DataChannel bytes from the peer. */
+  receive(bytes: Uint8Array): void {
+    this.worker.postMessage({ type: 'net', bytes } satisfies ToWorker, [bytes.buffer as ArrayBuffer]);
+  }
+
+  start(): void {
+    this.detach = this.poller.attach();
+    const pump = () => { this.sendInput(); this.raf = requestAnimationFrame(pump); };
+    this.raf = requestAnimationFrame(pump);
+    this.fallback = setInterval(() => this.sendInput(), 16);
+  }
+
+  private sendInput(): void {
+    // Online: the local player always uses the P1 bindings / pad 0.
+    const v = this.poller.sample()[0];
+    if (v === this.last) return;
+    this.last = v;
+    const msg: ToWorker = this.local === 0 ? { type: 'input', p1: v, p2: 0 } : { type: 'input', p1: 0, p2: v };
+    this.worker.postMessage(msg);
+  }
+
+  stop(): void {
+    this.detach?.();
+    cancelAnimationFrame(this.raf);
+    if (this.fallback) clearInterval(this.fallback);
+    this.worker.postMessage({ type: 'stop' } satisfies ToWorker);
     this.worker.terminate();
   }
 }

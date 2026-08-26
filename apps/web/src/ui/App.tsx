@@ -5,15 +5,20 @@ import { Fight } from './Fight.js';
 import { Results } from './Results.js';
 import { Settings } from './Settings.js';
 import type { CharacterId } from '../match.js';
+import { Lobby, type OnlineStart } from './Lobby.js';
+import { roomFromHash } from '../net/signaling.js';
 
 export type Screen =
   | { name: 'title' }
   | { name: 'fight'; p1: CharacterId; p2: CharacterId; seed: number; training: boolean }
   | { name: 'results'; winner: number; p1: CharacterId; p2: CharacterId; seed: number; training: boolean }
+  | { name: 'lobby' }
+  | { name: 'online-fight'; start: OnlineStart }
+  | { name: 'online-results'; winner: number; start: OnlineStart; reason: string | null }
   | { name: 'settings' };
 
 export function App() {
-  const [screen, setScreen] = useState<Screen>({ name: 'title' });
+  const [screen, setScreen] = useState<Screen>(() => (roomFromHash(location.hash) ? { name: 'lobby' } : { name: 'title' }));
   return (
     <div className="atmosphere relative h-full w-full">
       <AnimatePresence mode="wait">
@@ -26,6 +31,21 @@ export function App() {
           transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }}
         >
           {screen.name === 'title' && <Title go={setScreen} />}
+          {screen.name === 'lobby' && <Lobby go={setScreen} back={() => setScreen({ name: 'title' })} initialRoom={roomFromHash(location.hash)} />}
+          {screen.name === 'online-fight' && (
+            <Fight
+              p1={screen.start.p1} p2={screen.start.p2} seed={screen.start.seed} training={false} online={screen.start}
+              onEnd={(winner, reason) => setScreen({ name: 'online-results', winner, start: screen.start, reason: reason ?? null })}
+              onQuit={() => { screen.start.link.close(); history.replaceState(null, '', location.pathname); setScreen({ name: 'title' }); }}
+            />
+          )}
+          {screen.name === 'online-results' && (
+            <Results
+              winner={screen.winner} p1={screen.start.p1} p2={screen.start.p2} reason={screen.reason}
+              rematch={null}
+              back={() => { screen.start.link.close(); history.replaceState(null, '', location.pathname); setScreen({ name: 'title' }); }}
+            />
+          )}
           {screen.name === 'settings' && <Settings back={() => setScreen({ name: 'title' })} />}
           {screen.name === 'fight' && (
             <Fight

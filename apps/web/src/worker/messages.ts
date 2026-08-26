@@ -1,12 +1,32 @@
 import type { SimEvent } from '@gamep2p/sim';
+import type { StallReason } from '@gamep2p/netcode';
 
 /** Main thread -> worker. */
 export type ToWorker =
   | { type: 'start'; seed: number; chars: [unknown, unknown] }
+  /** Online: run a netcode Session for `local`; `net` messages are DataChannel bytes from the peer. */
+  | { type: 'start-online'; seed: number; chars: [unknown, unknown]; local: 0 | 1; inputDelay: number; characters: [number, number] }
   | { type: 'input'; p1: number; p2: number }
+  | { type: 'net'; bytes: Uint8Array }
+  /** Online: a transferred RTCDataChannel; the worker then sends/receives directly, bypassing the main thread. */
+  | { type: 'channel'; dc: RTCDataChannel }
   | { type: 'stop' };
+
+export interface NetStats {
+  rtt: number;
+  /** Frames re-simulated in the last second. */
+  rollbacks: number;
+  stall: StallReason;
+  status: 'ok' | 'lost' | 'forfeit';
+  desynced: boolean;
+}
 
 /** Worker -> main thread. One 'frame' per simulated tick with a copy of the state. */
 export type FromWorker =
   | { type: 'frame'; state: Int32Array; events: SimEvent[] }
+  /** Online: bytes to send over the DataChannel. */
+  | { type: 'send'; bytes: Uint8Array }
+  | { type: 'stats'; stats: NetStats }
+  /** Online (transferred channel only): the DataChannel closed. */
+  | { type: 'closed' }
   | { type: 'error'; message: string };

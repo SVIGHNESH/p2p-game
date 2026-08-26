@@ -7,7 +7,7 @@ import { CHARACTER_IDS, type CharacterId } from '../match.js';
 const ITEMS = [
   { label: 'Local Versus', hint: 'Two players, one keyboard or two pads' },
   { label: 'Training', hint: 'Hitboxes on, dummy stands still' },
-  { label: 'Play Online', hint: 'Coming soon' },
+  { label: 'Play Online', hint: 'Create a room and share the link' },
   { label: 'Settings', hint: 'Controls and display' },
 ];
 
@@ -17,6 +17,7 @@ export function Title({ go }: { go: (s: Screen) => void }) {
     const seed = (Math.random() * 0xffffffff) >>> 0;
     if (i === 0) go({ name: 'fight', p1: pick[0], p2: pick[1], seed, training: false });
     else if (i === 1) go({ name: 'fight', p1: pick[0], p2: pick[1], seed, training: true });
+    else if (i === 2) go({ name: 'lobby' });
     else if (i === 3) go({ name: 'settings' });
   }, [go, pick]);
   const [index] = useMenu(ITEMS.length, onSelect);
@@ -45,7 +46,7 @@ export function Title({ go }: { go: (s: Screen) => void }) {
         <div className="flex items-end justify-between gap-12">
           <ul className="display space-y-2 text-[44px] leading-none">
             {ITEMS.map((it, i) => (
-              <motion.li key={it.label} className={`menu-item cursor-pointer ${i === index ? 'active' : 'text-white/85'} ${i === 2 ? 'opacity-40' : ''}`}
+              <motion.li key={it.label} className={`menu-item cursor-pointer ${i === index ? 'active' : 'text-white/85'}`}
                 initial={{ x: -40, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ delay: 0.3 + i * 0.07 }}
                 onClick={() => onSelect(i)}>
                 {it.label}
