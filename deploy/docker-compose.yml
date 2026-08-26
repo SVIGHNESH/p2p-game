@@ -1,0 +1,61 @@
+# Production stack for one EC2 host. See SPEC.md section 9.
+# Secrets and host-specific values come from deploy/.env (see .env.example).
+services:
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+
+  app:
+    image: ${IMAGE:-ghcr.io/svighnesh/gamep2p:latest}
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+      ALLOWED_ORIGINS: https://${DOMAIN}
+      TURN_HOST: ${DOMAIN}
+      TURN_SECRET: ${TURN_SECRET}
+      TURN_TLS: "1"
+      TRUST_PROXY: "1"
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+
+  coturn:
+    image: coturn/coturn:4.6-alpine
+    restart: unless-stopped
+    # Host networking: the 49152-49999 UDP relay range is too large to map per port.
+    network_mode: host
+    # Root so it can read Caddy's 0600 private key; coturn itself only relays UDP/TCP.
+    user: "0:0"
+    volumes:
+      - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - caddy_data:/certs:ro
+    # Host-specific values are passed as flags so turnserver.conf stays static.
+    command:
+      - -c
+      - /etc/coturn/turnserver.conf
+      - --realm=${DOMAIN}
+      - --external-ip=${EIP}/${PRIVATE_IP}
+      - --static-auth-secret=${TURN_SECRET}
+      - --cert=/certs/caddy/certificates/acme-v02.api.letsencrypt.org-directory/${DOMAIN}/${DOMAIN}.crt
+      - --pkey=/certs/caddy/certificates/acme-v02.api.letsencrypt.org-directory/${DOMAIN}/${DOMAIN}.key
+
+volumes:
+  caddy_data:
+  caddy_config:

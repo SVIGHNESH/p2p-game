@@ -244,7 +244,8 @@ gamep2p/
   packages/protocol/   shared message types + binary encoders
   packages/assets/     atlases, audio, character JSON, licence manifest
   tools/chardata/      validator + CLI for characters/*.json
-  deploy/              docker-compose.yml, Caddyfile, turnserver.conf, ec2-setup.sh
+  deploy/              docker-compose.yml, Caddyfile, turnserver.conf, .env.example, ec2-setup.sh
+  Dockerfile           two-stage image: web build + bundled signaling server
   .github/workflows/   ci.yml, deploy.yml
 ```
 
@@ -252,13 +253,20 @@ gamep2p/
 
 - Instance: t3.small (Ubuntu 24.04), Elastic IP, DNS A record.
   Cost driver is TURN **egress bandwidth**, not CPU.
-- Security group: 80, 443 (Caddy), 3478 TCP/UDP, 5349 TCP (TURNS), **49152-49999 UDP** (TURN relay).
-- coturn config: `min-port=49152`, `max-port=49999`, `external-ip=<EIP>/<private-ip>`, `use-auth-secret`, `realm=<domain>`, `no-multicast-peers`, `denied-peer-ip` for RFC1918 ranges.
+- Security group: 80 TCP, 443 TCP+UDP (Caddy, HTTP/3), 3478 TCP/UDP, 5349 TCP (TURNS), **49152-49999 UDP** (TURN relay).
+- Image: root `Dockerfile`, two stages on `node:22-bookworm-slim` with pnpm 10 via corepack.
+  Stage 1 installs the workspace and runs `vite build` + the esbuild server bundle; stage 2 installs only the server's prod deps (`pnpm install --prod --filter @gamep2p/server` needs the lockfile plus the server and protocol `package.json`) and copies both `dist` dirs.
+  Runs as `node`, `STATIC_DIR=/app/apps/web/dist`, healthcheck on `/healthz`.
+- Compose (`deploy/docker-compose.yml`): `caddy` (2.9, ports 80/443), `app` (image from GHCR, `expose 8080`, env `DOMAIN`, `ALLOWED_ORIGINS=https://$DOMAIN`, `TURN_HOST`, `TURN_SECRET`, `TURN_TLS=1`, `TRUST_PROXY=1`), `coturn` (4.6, `network_mode: host`).
+- Caddy (`deploy/Caddyfile`): one site block for `{$DOMAIN}`, zstd/gzip, HSTS, nosniff, `frame-ancestors 'none'`, CSP allowing self + Google Fonts + `wss://$DOMAIN`, `reverse_proxy app:8080` for everything.
+  The app serves the static build itself, so Caddy needs no path routing.
+- coturn (`deploy/turnserver.conf`): static file with `min-port=49152`, `max-port=49999`, `use-auth-secret`, `no-multicast-peers`, `denied-peer-ip` for all RFC1918/link-local/loopback/multicast ranges, `max-bps=200000`, `no-cli`.
+  Host-specific values are passed as flags from compose: `--realm=$DOMAIN`, `--external-ip=$EIP/$PRIVATE_IP`, `--static-auth-secret=$TURN_SECRET`, and `--cert/--pkey` pointing at Caddy's Let's Encrypt files inside the shared `caddy_data` volume (coturn runs as root to read the 0600 key).
   Missing `external-ip` makes coturn advertise the private VPC IP and relay silently fails.
-- Compose services: `caddy`, `app` (static web build + signaling in one Node process), `coturn` (`network_mode: host`).
-- Caddy routes: `/` -> static (Brotli), `/ws`, `/rooms`, `/ice-config` -> app.
-- Secrets in `.env`: `TURN_SECRET`, `DOMAIN`, `EIP`, `PRIVATE_IP`.
-- GitHub Actions deploy: build image -> GHCR -> ssh -> `docker compose pull && up -d`.
+- Secrets in `deploy/.env` (template `.env.example`): `DOMAIN`, `EIP`, `PRIVATE_IP`, `TURN_SECRET`, `IMAGE`.
+- Host bootstrap: `deploy/ec2-setup.sh` installs Docker CE, fetches the compose files into `/opt/gamep2p`, fills `EIP`/`PRIVATE_IP` from IMDSv2 and generates `TURN_SECRET`; the operator sets `DOMAIN` and runs `docker compose up -d`.
+- GitHub Actions: `ci.yml` (push to main / PRs) runs typecheck, tests, build and a Docker build smoke on Node from `.nvmrc`.
+  `deploy.yml` (tags `v*` or manual) builds and pushes `ghcr.io/<repo>` with semver/latest/sha tags, then SSHes to the host (`EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY` secrets, `production` environment) and runs `docker compose pull app && up -d`.
 
 ## 10. Testing
 

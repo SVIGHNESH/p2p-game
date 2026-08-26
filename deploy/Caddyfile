@@ -1,0 +1,19 @@
+# Caddy terminates TLS (Let's Encrypt) and fronts the app container.
+# Static files are served by the app itself; Caddy adds compression and security headers.
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		# The game needs the Worker and WebRTC; no third-party scripts are loaded.
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' wss://{$DOMAIN}; worker-src 'self' blob:; frame-ancestors 'none'"
+	}
+
+	# Signaling + API + static build all live in the app process.
+	reverse_proxy app:8080 {
+		header_up X-Forwarded-For {remote_host}
+	}
+}

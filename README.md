@@ -25,3 +25,6 @@ pnpm typecheck
   The sim runs in a Web Worker at 60 Hz; the main thread polls input and renders.
 - `apps/server` - Fastify 5 + ws 8 signaling: `POST /rooms`, `WS /ws` (Origin + token checked at upgrade), `GET /ice-config` with coturn HMAC credentials, `GET /healthz`; serves `apps/web/dist` when present.
   `pnpm --filter @gamep2p/web dev` then open http://localhost:5173.
+- `deploy/` - production stack for one EC2 host: `docker-compose.yml` (Caddy, app image, coturn on host network), `Caddyfile`, `turnserver.conf`, `.env.example`, `ec2-setup.sh`.
+  The root `Dockerfile` builds the web client and signaling server into one image; `.github/workflows` has CI (typecheck, tests, build, Docker smoke) and a tag-triggered GHCR build + SSH rollout.
+  See SPEC.md section 9.
