@@ -1,0 +1,209 @@
+# gamep2p - Browser 2D Fighting Game (Tekken-style), 1v1 over the internet
+
+## 1. Goal
+
+A polished, browser-based 2D fighting game where two friends fight each other in real time from different networks.
+No install: open a URL, share a room code, fight.
+Single EC2 instance hosts everything.
+
+Non-goals (v1): 3D, ranked matchmaking, accounts, mobile touch controls, more than 2 players per room, mid-match reconnect.
+
+## 2. Tech stack (pinned)
+
+| Layer | Choice | Why |
+|---|---|---|
+| Language | TypeScript 5.x everywhere | one language, shared types between client/server/sim |
+| Runtime | Node 22 LTS (`.nvmrc`, `engines`), pnpm 10, Turborepo 2 | `apps/web`, `apps/server`, `packages/*` |
+| Client rendering | Pixi.js 8.x (WebGL) | fast 2D sprites, particles, spritesheet atlases |
+| Client UI | React 19 + Vite 6 + Tailwind 4 + Framer Motion 12 | menus, overlays, animated HUD; canvas handles the fight |
+| Netcode | WebRTC DataChannel (unreliable, unordered) P2P + rollback | lowest latency for 2 players; rollback hides jitter |
+| Signaling + rooms | Fastify 5 + `ws` 8 | SDP/ICE exchange, room codes, slot assignment |
+| NAT traversal | coturn (pinned image tag) on the same EC2 | STUN + TURN fallback for symmetric NAT / CGNAT |
+| Deterministic sim | `packages/sim`, pure TS, `Int32Array` state, fixed-point ints | rollback needs bit-identical results on both peers |
+| Reverse proxy / TLS | Caddy 2 | auto Let's Encrypt, Brotli, HTTPS is required for WebRTC secure context |
+| Process mgmt | Docker Compose | `docker compose up -d` on EC2 |
+| CI | GitHub Actions | typecheck, tests, build, ssh deploy |
+| Assets | pixel-art packs (licence verified before use) + own VFX/UI | keep art scope sane; polish via VFX, lighting, UI |
+
+## 3. Architecture
+
+```
+Browser A  <== WebRTC DataChannel (inputs, ready, hashes) ==>  Browser B
+    \                                                            /
+     \--- wss: signaling (SDP/ICE, room, slot) ---- Fastify/ws on EC2
+      \--- STUN/TURN --------------------------- coturn on EC2 (host net, external-ip=EIP)
+```
+
+- The server never simulates the game; it assigns P1/P2 slots and relays signaling.
+- The DataChannel is opened immediately on room join.
+  Character select, stage select, ready, rematch, and inputs all ride the DataChannel; signaling WS is only used until ICE completes.
+- Each client runs the identical deterministic `sim` at 60 ticks/s inside a **Web Worker** (netcode + sim).
+  The main thread only renders, samples input, and plays audio.
+  Reason: background tabs throttle `requestAnimationFrame` to 0; the Worker keeps ticking via `setTimeout`/`setInterval` so the peer never stalls.
+- Only inputs (a few bytes per tick) cross the wire.
+- If direct P2P fails, TURN relays the DataChannel; game logic unchanged.
+
+### 3.1 Match start
+
+1. Server assigns slot on join: first peer = P1, second = P2.
+2. ICE completes, DataChannel `open`.
+3. Both pick character/stage over DataChannel, both send `READY`.
+4. P1 sends `START { seed: u32, inputDelay: u8 }`.
+   Both peers set frame = 0 and begin ticking on receipt.
+   P1's `inputDelay` setting wins for the match.
+
+### 3.2 Rollback netcode (packages/netcode)
+
+- Input delay: 2 frames default, user-adjustable 0..5.
+- Max rollback: 8 frames; beyond that, stall with a "waiting for opponent" indicator.
+- Every tick: send local input + last 8 inputs (redundancy) with frame number.
+- Prediction = repeat opponent's last input.
+  On a mispredict for a past frame: restore snapshot, re-simulate to the current frame.
+- Snapshots: sim state is a single preallocated `Int32Array`.
+  Snapshot = `ringBuffer[frame % 16].set(state)`. Zero allocation during play.
+- Desync detection: each peer sends an FNV-1a hash of the state array every 30 frames.
+  On mismatch: end the match, show a "Desync" results state, log `{frame, localHash, remoteHash}`, and offer "Download replay".
+- Replay: both peers record the full input stream per match (2 x u16 per frame).
+  A replay file = `{ seed, characters, stage, inputs[] }` and can be re-run offline in Training to reproduce desyncs.
+- Clock sync: ping/pong over the DataChannel; the peer that is ahead skips a tick occasionally so both stay within 1 frame.
+- Disconnect: no packet for 3 s shows a "connection lost" overlay; 10 s = forfeit, other player wins.
+  No reconnect in v1.
+
+### 3.3 Deterministic simulation (packages/sim)
+
+- State: one `Int32Array` with a documented offset table (`frame`, per-player block, projectiles, round, timer, rngSeed).
+  `step(state, inputs: [u16, u16]): void` mutates in place.
+- Fixed-point: positions/velocities in **1/64 px** units.
+  All multiplies go through `Math.imul`, division through an `idiv` helper (no `/`), no floats, no `Math.random` (xorshift32 seeded from `START`).
+  Documented ranges: positions < 2^20, velocities < 2^12, so products stay under 2^31.
+- Input is a sampled bitmask per tick (see 5.1), never event-driven.
+- Frame data per move: startup / active / recovery, hitboxes and hurtboxes per frame as rectangles in **character-local space, x mirrored by facing**.
+  Facing only flips while grounded.
+  Fields: damage, hitstun, blockstun, pushback, launch (y velocity), knockdown, cancel windows, hit level (high/mid/low/throw).
+- Combo system (Tekken feel = juggles):
+  - Damage scaling by hit index: 100 / 80 / 70 / 60 / 50%, floor 50%.
+  - Juggle gravity: base gravity + 1/64 px per additional airborne hit, so long juggles fall out.
+  - Hitstun decays 1 frame per hit after the 4th.
+  - Wall/corner: pushback transfers to attacker when defender is at the wall.
+- Systems: walk, back-dash, dash, jump, block (hold back; high/mid/low), throws (LP+RP, break with matching button in 8 f), KO, round timer, sudden death.
+- Data-driven characters: `characters/*.json` validated with a Zod schema at load; invalid frame data throws.
+  The sim never hardcodes a character.
+- Sim emits events `{ frame, type, ... }` (hit, block, whiff, ko).
+  The renderer/audio consume them only when the frame is **confirmed** (both inputs known) or dedupes by `(frame, type, playerId)` so rolled-back hits never play twice or at all.
+
+## 4. Gameplay spec (v1)
+
+- 2 characters at launch (rushdown, grappler), 4 stretch.
+- Best of 3 rounds, 99 s rounds, sudden death on double KO.
+- Inputs: 4 directions + 4 attack buttons (LP, RP, LK, RK) + throw (LP+RP). Naming is internal; rename before any public release.
+- Move list per character: ~12 normals, 4-6 specials, 1 throw, 1 "burst" super at <25% health.
+- Keyboard default (WASD + UIJK) and gamepad; remappable, saved in localStorage.
+- Local versus (one keyboard or two pads), Training (dummy, hitbox overlay, input display, replay playback).
+
+## 5. Client
+
+### 5.1 Input
+
+- Keyboard and Gamepad API are **polled** once per tick into a u16 bitmask; the Worker receives the bitmask via `postMessage`.
+  Event-driven input drops presses between frames.
+- Gamepad-first menu navigation.
+
+### 5.2 UX (must look professional)
+
+Design: dark arena aesthetic, charcoal `#0B0D12` base, `#FF3B3B` (P1), `#3B82FF` (P2), gold `#F5C542` for KO/timer.
+Type: `Bebas Neue` for numerals/titles, `Inter` for UI text.
+Motion: animated screen transitions, health bars with delayed ghost bar, hit sparks, screen shake on heavies, slow-mo on KO.
+
+Screens:
+1. **Loading** - preloads atlases with a progress bar (assets served Brotli by Caddy; budget < 30 MB).
+2. **Title** - logo, animated background, Play Online / Local / Training / Settings.
+3. **Online lobby** - Create room (6-char code + copy) / Join room.
+   Shows: signaling -> ICE -> connected (direct / relayed) + RTT.
+4. **Character select** - split grid, simultaneous pick, ready-up, portrait reveal.
+5. **Stage select** - 3 stages with parallax (milestone 3 may ship with 1, see risks).
+6. **Fight** - Pixi canvas + React HUD (health, round pips, timer, combo counter, input display in training).
+   Online: only a "Disconnect" confirm; no pause.
+7. **Results** - winner / Desync state, rematch vote (both accept), download replay, back to lobby.
+8. **Settings** - controls, input delay, audio, show hitboxes, resolution scale.
+
+Rendering: 1280x720 logical, scaled to fit, 60 fps.
+
+## 6. Server (apps/server)
+
+Endpoints:
+- `GET /healthz` - polled by a free external uptime pinger (e.g. UptimeRobot).
+- `POST /rooms` -> `{ code, token }`, rate-limited per IP, max 200 concurrent rooms.
+- `WS /ws?room=CODE&token=...` - Origin checked on upgrade.
+  Messages: `join`, `slot` (P1/P2), `peer-joined`, `offer`, `answer`, `ice`, `leave`, `error`.
+- `GET /ice-config?token=...` -> STUN/TURN URLs + short-lived TURN credentials (coturn `use-auth-secret`, HMAC, 1 h TTL).
+  Requires a valid room token so the relay cannot be used by outsiders.
+
+Rules: 2 peers max per room, rooms expire after 10 min idle, in-memory store.
+
+## 7. Protocol (packages/protocol)
+
+DataChannel binary messages (`Uint8Array`, little-endian):
+- `0x01 INPUT`: frame u32, count u8, inputs[count] u16
+- `0x02 PING` / `0x03 PONG`: timestamp u32
+- `0x04 HASH`: frame u32, hash u32
+- `0x05 SELECT`: character u8, stage u8
+- `0x06 READY`
+- `0x07 START`: seed u32, inputDelay u8
+- `0x08 REMATCH`
+- `0x09 BYE`
+
+Signaling messages are JSON validated with Zod; types shared by both apps.
+
+## 8. Repo layout
+
+```
+gamep2p/
+  apps/web/            Vite + React + Pixi client (main thread) + netcode worker
+  apps/server/         Fastify signaling server
+  packages/sim/        deterministic simulation, Int32Array state, character schema
+  packages/netcode/    rollback, snapshots, input queues (browser-agnostic)
+  packages/protocol/   shared message types + binary encoders
+  packages/assets/     atlases, audio, character JSON, licence manifest
+  tools/chardata/      validator + CLI for characters/*.json
+  deploy/              docker-compose.yml, Caddyfile, turnserver.conf, ec2-setup.sh
+  .github/workflows/   ci.yml, deploy.yml
+```
+
+## 9. Deployment on EC2
+
+- Instance: t3.small (Ubuntu 24.04), Elastic IP, DNS A record.
+  Cost driver is TURN **egress bandwidth**, not CPU.
+- Security group: 80, 443 (Caddy), 3478 TCP/UDP, 5349 TCP (TURNS), **49152-49999 UDP** (TURN relay).
+- coturn config: `min-port=49152`, `max-port=49999`, `external-ip=<EIP>/<private-ip>`, `use-auth-secret`, `realm=<domain>`, `no-multicast-peers`, `denied-peer-ip` for RFC1918 ranges.
+  Missing `external-ip` makes coturn advertise the private VPC IP and relay silently fails.
+- Compose services: `caddy`, `app` (static web build + signaling in one Node process), `coturn` (`network_mode: host`).
+- Caddy routes: `/` -> static (Brotli), `/ws`, `/rooms`, `/ice-config` -> app.
+- Secrets in `.env`: `TURN_SECRET`, `DOMAIN`, `EIP`, `PRIVATE_IP`.
+- GitHub Actions deploy: build image -> GHCR -> ssh -> `docker compose pull && up -d`.
+
+## 10. Testing
+
+- `sim`: unit tests for frame data and hit resolution; determinism test runs 10k random-input frames twice and compares hashes; overflow test asserts all math stays in i32 range at extreme positions/velocities.
+- `netcode`: two-peer harness with injected latency/jitter/loss, asserts final state arrays are equal; rollback event-dedupe test.
+- `server`: Fastify inject tests for room lifecycle, origin check, token gating on `/ice-config`.
+- E2E: Playwright, two contexts, create/join room, DataChannel connects via **host candidates only** (no TURN in CI), round starts.
+- Manual: real cross-network test (hotspot vs home Wi-Fi) to validate TURN, verified relayed and direct paths both work.
+
+## 11. Milestones
+
+1. **Core sim + local versus** (2 weeks)
+   Exit: two people play on one keyboard; determinism + overflow tests green; sim runs in a Worker at a stable 60 Hz with the tab hidden.
+2. **Online** (2 weeks)
+   Exit: play with a friend on another network, RTT shown, no desyncs in 10 matches, TURN verified with `external-ip`, replay download works.
+3. **Content + polish** (4 weeks)
+   Exit: 2 characters with art/animations, 1 stage minimum (3 target), SFX/music with rollback-safe audio, VFX, full menu flow, gamepad, loading screen.
+4. **Hardening** (1 week)
+   Exit: training mode with replay playback, settings, disconnect/forfeit flow, rate limiting, uptime pinger.
+
+## 12. Risks
+
+- Determinism bugs -> fixed-point + `Math.imul`, hash checks, fuzz test, replay download from milestone 2.
+- P2P fails for some ISPs -> TURN on EC2; expect 10-20% relayed sessions.
+- Art scope is the schedule risk -> data-driven characters, placeholder boxes until milestone 3, ship 1 stage if needed, verify asset licences before use.
+- Background-tab throttling -> Worker-based sim (milestone 1 exit criterion).
+- Single EC2 -> fine for friends; only TURN bandwidth costs anything.
