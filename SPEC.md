@@ -160,15 +160,31 @@ Rendering: 1280x720 logical, scaled to fit, 60 fps.
 
 ## 6. Server (apps/server)
 
-Endpoints:
-- `GET /healthz` - polled by a free external uptime pinger (e.g. UptimeRobot).
-- `POST /rooms` -> `{ code, token }`, rate-limited per IP, max 200 concurrent rooms.
-- `WS /ws?room=CODE&token=...` - Origin checked on upgrade.
-  Messages: `join`, `slot` (P1/P2), `peer-joined`, `offer`, `answer`, `ice`, `leave`, `error`.
-- `GET /ice-config?token=...` -> STUN/TURN URLs + short-lived TURN credentials (coturn `use-auth-secret`, HMAC, 1 h TTL).
-  Requires a valid room token so the relay cannot be used by outsiders.
+Single Node process (Fastify 5) that serves the static web build and signaling.
+Everything is in memory; a restart drops all rooms, which is acceptable because a room only lives for the handshake.
 
-Rules: 2 peers max per room, rooms expire after 10 min idle, in-memory store.
+Endpoints:
+- `GET /healthz` -> `{ ok, rooms }`, polled by a free external uptime pinger (e.g. UptimeRobot).
+- `POST /rooms` -> `{ code, token }`.
+  Rate-limited per IP (10/min, fixed window, `429 rate-limited`), max 200 concurrent rooms (`503 room-full`).
+  The token is 24 random bytes (base64url) and is shared with the friend as part of the invite link; both peers present the same token.
+- `WS /ws?room=CODE&token=...` - checked at HTTP upgrade time, before any socket is accepted:
+  path must be `/ws` (404), `Origin` must be in `ALLOWED_ORIGINS` (403; unset = allow any, dev only), code/token must be well-formed (400) and match a live room (403).
+  Messages: `join`, `slot` (P1/P2), `peer-joined`, `offer`, `answer`, `ice`, `leave`, `error`.
+  `join` takes the lowest free slot; a third `join` gets `error room-full` but the socket stays open.
+  `offer`/`answer`/`ice` before `join` -> `error not-joined`; otherwise relayed verbatim to the other slot (dropped if absent).
+  Socket close or `leave` frees the slot and sends `leave { slot }` to the peer, so a rejoin gets the same slot number and the peer sees `peer-joined` again.
+  Binary frames and invalid JSON -> `error bad-message`, socket stays open. Max WS payload 96 KiB.
+- `GET /ice-config?room=CODE&token=...` -> `{ iceServers, ttlSeconds }`.
+  `403 bad-token` unless the token matches a live room, so the relay cannot be used by outsiders.
+  Always includes `stun:<TURN_HOST>:3478`; when `TURN_SECRET` is set also `turn:` udp+tcp on 3478 (and `turns:` 5349 when `TURN_TLS=1`)
+  with coturn `use-auth-secret` credentials: username `<unix-expiry>:<room-code>`, credential `base64(HMAC-SHA1(secret, username))`, TTL 1 h.
+
+Rules: 2 peers max per room, rooms with nobody connected expire after 10 min idle (swept every 30 s and on every create), in-memory store.
+Token comparison is constant-time.
+
+Env: `PORT` (8080), `HOST`, `ALLOWED_ORIGINS` (comma list; defaults to `https://$DOMAIN`), `TURN_SECRET`, `TURN_HOST` (defaults to `DOMAIN`), `TURN_TTL_SECONDS`, `TURN_TLS`, `STATIC_DIR` (`../web/dist`; SPA fallback to `index.html` for HTML GETs), `TRUST_PROXY` (on by default, Caddy sets `X-Forwarded-For`).
+Build: esbuild bundles `src/index.ts` (workspace packages inlined, npm deps external) to `dist/index.js`; `pnpm --filter @gamep2p/server dev` runs `tsx watch`.
 
 ## 7. Protocol (packages/protocol)
 

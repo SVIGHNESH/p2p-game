@@ -22,4 +22,5 @@ pnpm typecheck
 - `packages/netcode` - transport-agnostic rollback `Session` (input delay, prediction, snapshot ring, desync hashes, clock sync, replay) with a two-peer latency/loss harness.
 - `apps/web` - Vite + React 19 + Pixi 8 + Tailwind 4 client: title, local versus, training (hitbox overlay + input display), controls remapping, results/rematch.
   The sim runs in a Web Worker at 60 Hz; the main thread polls input and renders.
+- `apps/server` - Fastify 5 + ws 8 signaling: `POST /rooms`, `WS /ws` (Origin + token checked at upgrade), `GET /ice-config` with coturn HMAC credentials, `GET /healthz`; serves `apps/web/dist` when present.
   `pnpm --filter @gamep2p/web dev` then open http://localhost:5173.
