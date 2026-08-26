@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runReplay, type Replay } from '@gamep2p/netcode';
 import { parseCharacter } from '@gamep2p/sim';
-import { replayFileName, serializeReplay } from '../src/replay.js';
+import { parseReplayFile, replayFileName, serializeReplay } from '../src/replay.js';
 import { CHARACTERS } from '../src/match.js';
 
 const r: Replay = { version: 1, seed: 0x1a2b3c4d, characters: [0, 1], stage: 0, inputDelay: 2, inputs: [0, 0, 1, 0, 0, 2] };
@@ -18,5 +18,20 @@ describe('replay file', () => {
     const chars = [parseCharacter(CHARACTERS['kael']), parseCharacter(CHARACTERS['brak'])] as const;
     const s = runReplay(back, [chars[0], chars[1]]);
     expect(s[0]).toBe(3);
+  });
+});
+
+describe('parseReplayFile', () => {
+  it('accepts a serialized replay', () => {
+    expect(parseReplayFile(serializeReplay(r))).toEqual(r);
+  });
+
+  it('rejects malformed files with a readable reason', () => {
+    expect(() => parseReplayFile('{')).toThrow('not a JSON file');
+    expect(() => parseReplayFile('[]')).toThrow('unsupported replay version');
+    expect(() => parseReplayFile(JSON.stringify({ ...r, characters: [0, 9] }))).toThrow('unknown character');
+    expect(() => parseReplayFile(JSON.stringify({ ...r, inputs: [1] }))).toThrow('bad input stream');
+    expect(() => parseReplayFile(JSON.stringify({ ...r, inputs: [1, 70000] }))).toThrow('bad input value');
+    expect(() => parseReplayFile(JSON.stringify({ ...r, seed: -1 }))).toThrow('bad seed');
   });
 });

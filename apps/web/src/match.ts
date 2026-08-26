@@ -212,3 +212,41 @@ export class OnlineMatch {
     this.worker.terminate();
   }
 }
+
+export interface ReplayMatchHandlers extends MatchHandlers {
+  /** The recorded stream ran out; the sim is left on its last frame. */
+  onReplayEnd(): void;
+}
+
+/** Playback of a replay file: the Worker steps the recorded inputs at 60 Hz; no input is sampled. */
+export class ReplayMatch {
+  readonly chars: [Character, Character];
+  readonly frames: number;
+  private readonly worker: Worker;
+
+  constructor(replay: Replay, h: ReplayMatchHandlers) {
+    const ids = replay.characters.map((i) => CHARACTER_IDS[i]) as [CharacterId | undefined, CharacterId | undefined];
+    if (!ids[0] || !ids[1]) throw new Error('replay uses an unknown character');
+    this.chars = [parseCharacter(CHARACTERS[ids[0]]), parseCharacter(CHARACTERS[ids[1]])];
+    this.frames = replay.inputs.length >> 1;
+    this.worker = new Worker(new URL('./worker/sim.worker.ts', import.meta.url), { type: 'module' });
+    this.worker.onmessage = (ev: MessageEvent<FromWorker>) => {
+      const m = ev.data;
+      if (m.type === 'frame') h.onFrame(m.state, m.events);
+      else if (m.type === 'replay-end') h.onReplayEnd();
+      else if (m.type === 'error') h.onError(m.message);
+    };
+    this.worker.postMessage({ type: 'start-replay', seed: replay.seed, chars: [CHARACTERS[ids[0]], CHARACTERS[ids[1]]], inputs: replay.inputs } satisfies ToWorker);
+  }
+
+  start(): void {}
+
+  replay(): Promise<Replay> {
+    return Promise.reject(new Error('playback does not record'));
+  }
+
+  stop(): void {
+    this.worker.postMessage({ type: 'stop' } satisfies ToWorker);
+    this.worker.terminate();
+  }
+}

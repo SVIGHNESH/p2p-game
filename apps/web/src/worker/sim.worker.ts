@@ -12,6 +12,9 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let nextTick = 0;
 // Local mode replay recording (online mode records inside the Session).
 let localReplay: Replay | null = null;
+// Playback mode: recorded stream and the next frame index to step.
+let playback: number[] | null = null;
+let playbackAt = 0;
 
 // Online mode
 let session: Session | null = null;
@@ -111,6 +114,15 @@ function loop(): void {
   } else if (state) {
     // Catch up at most 4 frames when the tab was throttled; beyond that just resync the clock.
     while (now >= nextTick && n < 4) {
+      if (playback) {
+        if (playbackAt * 2 >= playback.length) {
+          playback = null;
+          post({ type: 'replay-end' });
+          break;
+        }
+        inputs = [playback[playbackAt * 2]!, playback[playbackAt * 2 + 1]!];
+        playbackAt++;
+      }
       const events: SimEvent[] = [];
       step(state, inputs, chars, (e) => events.push(e));
       localReplay?.inputs.push(inputs[0], inputs[1]);
@@ -131,6 +143,7 @@ function stop(): void {
   state = null;
   session = null;
   localReplay = null;
+  playback = null;
   chars = null;
   channel?.close();
   channel = null;
@@ -147,6 +160,15 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       inputs = [0, 0];
       nextTick = performance.now();
       // 4 ms interval: the loop itself decides when a frame is due, so timer drift never changes sim speed.
+      timer = setInterval(loop, 4);
+    } else if (m.type === 'start-replay') {
+      stop();
+      chars = [parseCharacter(m.chars[0]), parseCharacter(m.chars[1])];
+      state = createState(m.seed);
+      playback = m.inputs;
+      playbackAt = 0;
+      inputs = [0, 0];
+      nextTick = performance.now();
       timer = setInterval(loop, 4);
     } else if (m.type === 'start-online') {
       stop();
@@ -166,7 +188,7 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       nextTick = performance.now();
       timer = setInterval(loop, 4);
     } else if (m.type === 'input') {
-      inputs = [m.p1, m.p2];
+      if (!playback) inputs = [m.p1, m.p2];
     } else if (m.type === 'net') {
       receiveNet(m.bytes);
     } else if (m.type === 'channel') {

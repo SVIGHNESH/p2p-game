@@ -3,22 +3,33 @@ import { motion } from 'motion/react';
 import type { Screen } from './App.js';
 import { useMenu } from './useMenu.js';
 import { CHARACTER_IDS, type CharacterId } from '../match.js';
+import { pickReplayFile, replayCharacters } from '../replay.js';
 
 const ITEMS = [
   { label: 'Local Versus', hint: 'Two players, one keyboard or two pads' },
   { label: 'Training', hint: 'Hitboxes on, dummy stands still' },
   { label: 'Play Online', hint: 'Create a room and share the link' },
+  { label: 'Watch Replay', hint: 'Open a downloaded replay file' },
   { label: 'Settings', hint: 'Controls and display' },
 ];
 
 export function Title({ go }: { go: (s: Screen) => void }) {
   const [pick, setPick] = useState<[CharacterId, CharacterId]>(['kael', 'brak']);
+  const [replayError, setReplayError] = useState<string | null>(null);
   const onSelect = useCallback((i: number) => {
     const seed = (Math.random() * 0xffffffff) >>> 0;
     if (i === 0) go({ name: 'fight', p1: pick[0], p2: pick[1], seed, training: false });
     else if (i === 1) go({ name: 'fight', p1: pick[0], p2: pick[1], seed, training: true });
     else if (i === 2) go({ name: 'lobby' });
-    else if (i === 3) go({ name: 'settings' });
+    else if (i === 3) {
+      setReplayError(null);
+      pickReplayFile().then((r) => {
+        if (!r) return;
+        const [p1, p2] = replayCharacters(r);
+        go({ name: 'replay', replay: r, p1, p2 });
+      }, (e: unknown) => setReplayError(`Could not load replay: ${e instanceof Error ? e.message : String(e)}`));
+    }
+    else if (i === 4) go({ name: 'settings' });
   }, [go, pick]);
   const [index] = useMenu(ITEMS.length, onSelect);
 
@@ -63,6 +74,7 @@ export function Title({ go }: { go: (s: Screen) => void }) {
         </div>
 
         <div className="flex justify-between text-xs uppercase tracking-widest text-mist">
+          {replayError && <span data-testid="replay-error" className="absolute bottom-[12vh] left-[8vw] text-p1">{replayError}</span>}
           <span><kbd>W</kbd> <kbd>S</kbd> navigate · <kbd>Enter</kbd> confirm · click a portrait to swap fighter</span>
           <span>P1 WASD + UIJK · P2 Arrows + Numpad 4/5/1/2</span>
         </div>

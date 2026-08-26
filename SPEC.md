@@ -85,6 +85,10 @@ Browser A  <== WebRTC DataChannel (inputs, ready, hashes) ==>  Browser B
   The Worker answers a `replay` request with the stream recorded so far (local matches record every stepped frame the same way, with `inputDelay: 0`).
   The Fight screen requests it when the match ends and waits at most 500 ms before showing Results, so the file is complete even on desync or disconnect.
   "Download replay" saves it as JSON named `<p1>-vs-<p2>-<seed hex>-<frames>f.json`; the item is hidden when nothing was recorded.
+  Playback: Title -> "Watch Replay" opens a file picker; the file is validated (version 1, known characters, even-length u16 stream, at most 1 hour of frames) and a bad file shows an inline error on the Title screen.
+  The Worker runs `start-replay`, stepping the recorded pair per frame at 60 Hz with live input ignored, and posts `replay-end` when the stream is exhausted.
+  The Fight screen shows a REPLAY badge with a progress bar and frame counter; Esc stops playback.
+  Playback ends into a Results screen with no rematch or download; a stream that runs out before match end (mid-match quit or disconnect) shows the winner decided so far with the reason "replay ended early".
   Live rollback state must equal the offline replay of the same inputs (asserted by the harness).
 - Clock sync: a `PING` is sent every 30 frames with a u32 millisecond timestamp (`floor(performance.now())`), echoed by `PONG`; RTT is measured from it.
   Frame advantage = `localFrame - (peerNewestInputFrame - inputDelay + RTT/2 in frames)`, smoothed with an EMA.
@@ -179,7 +183,7 @@ Motion: animated screen transitions, health bars with delayed ghost bar, hit spa
 
 Screens:
 1. **Loading** - preloads atlases with a progress bar (assets served Brotli by Caddy; budget < 30 MB).
-2. **Title** - logo, animated background, Play Online / Local / Training / Settings.
+2. **Title** - logo, animated background, Local / Training / Play Online / Watch Replay / Settings.
 3. **Online lobby** - Create room (6-char code + copy invite link) / Join room (paste invite link).
    Shows: signaling -> waiting for opponent -> connecting P2P -> connected (direct / relayed).
    Fighter pick and ready-up live on the same screen (v1 merges character select into the lobby); the opponent's pick and ready state update live.

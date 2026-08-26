@@ -18,7 +18,9 @@ export type Screen =
   | { name: 'lobby' }
   | { name: 'online-fight'; start: OnlineStart }
   | { name: 'online-results'; winner: number; start: OnlineStart; reason: string | null; replay: Replay | null }
-  | { name: 'settings' };
+  | { name: 'settings' }
+  | { name: 'replay'; replay: Replay; p1: CharacterId; p2: CharacterId }
+  | { name: 'replay-results'; winner: number; p1: CharacterId; p2: CharacterId; reason: string | null };
 
 export function App() {
   const [screen, setScreen] = useState<Screen>(() => (roomFromHash(location.hash) ? { name: 'lobby' } : { name: 'title' }));
@@ -51,6 +53,16 @@ export function App() {
             />
           )}
           {screen.name === 'settings' && <Settings back={() => setScreen({ name: 'title' })} />}
+          {screen.name === 'replay' && (
+            <Fight
+              p1={screen.p1} p2={screen.p2} seed={screen.replay.seed} training={false} replay={screen.replay}
+              onEnd={(winner, _replay, reason) => setScreen({ name: 'replay-results', winner, p1: screen.p1, p2: screen.p2, reason: reason ?? 'replay' })}
+              onQuit={() => setScreen({ name: 'title' })}
+            />
+          )}
+          {screen.name === 'replay-results' && (
+            <Results winner={screen.winner} p1={screen.p1} p2={screen.p2} rematch={null} reason={screen.reason} back={() => setScreen({ name: 'title' })} />
+          )}
           {screen.name === 'fight' && (
             <Fight
               p1={screen.p1} p2={screen.p2} seed={screen.seed} training={screen.training}

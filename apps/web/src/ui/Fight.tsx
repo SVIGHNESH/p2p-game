@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Arena, VIEW_H, VIEW_W } from '../render/arena.js';
-import { hudFrom, LocalMatch, OnlineMatch, type CharacterId, type HudState } from '../match.js';
+import { hudFrom, LocalMatch, OnlineMatch, ReplayMatch, type CharacterId, type HudState } from '../match.js';
 import type { OnlineStart } from './Lobby.js';
 import type { NetStats } from '../worker/messages.js';
 import type { Replay } from '@gamep2p/netcode';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
 
-interface Props { p1: CharacterId; p2: CharacterId; seed: number; training: boolean; online?: OnlineStart; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
+interface Props { p1: CharacterId; p2: CharacterId; seed: number; training: boolean; online?: OnlineStart; /** Playback of a recorded stream instead of a live match. */ replay?: Replay; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
 
 const PHASE_MATCH_END = 3;
 
-export function Fight({ p1, p2, seed, training, online, onEnd, onQuit }: Props) {
+export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }: Props) {
   const [stats, setStats] = useState<NetStats | null>(null);
   const [confirmQuit, setConfirmQuit] = useState(false);
   const [bridged, setBridged] = useState(false);
@@ -21,12 +21,13 @@ export function Fight({ p1, p2, seed, training, online, onEnd, onQuit }: Props) 
   const [inputs, setInputs] = useState<[number, number]>([0, 0]);
   const [scale, setScale] = useState(1);
   const ended = useRef(false);
+  const hudRef = useRef<HudState | null>(null);
 
   useEffect(() => {
     const el = host.current!;
     const arena = new Arena();
     arena.showBoxes = training;
-    let match: LocalMatch | OnlineMatch | null = null;
+    let match: LocalMatch | OnlineMatch | ReplayMatch | null = null;
     let alive = true;
     let endTimer: ReturnType<typeof setTimeout> | null = null;
     arena.init(el).then(() => {
@@ -34,12 +35,14 @@ export function Fight({ p1, p2, seed, training, online, onEnd, onQuit }: Props) 
       // Grab the replay before the worker is terminated on unmount; never block the exit on it.
       const end = (winner: number, reason?: string) => {
         const timeout = new Promise<null>((r) => setTimeout(() => r(null), 500));
+        if (replay) { onEnd(winner, null, reason); return; }
         Promise.race([match?.replay() ?? null, timeout]).then((replay) => { if (alive) onEnd(winner, replay, reason); });
       };
       const handlers = {
         onFrame(state: Int32Array, events: Parameters<Arena['render']>[1]) {
           arena.render(state, events);
           const h = hudFrom(state);
+          hudRef.current = h;
           setHud(h);
           if (h.phase === PHASE_MATCH_END && !ended.current) {
             ended.current = true;
@@ -50,6 +53,10 @@ export function Fight({ p1, p2, seed, training, online, onEnd, onQuit }: Props) 
         onPeerLeft() {
           if (!ended.current) { ended.current = true; end(online!.local, 'opponent left'); }
         },
+        onReplayEnd() {
+          // Stream ran out before the match ended (mid-match quit or disconnect): show what was decided.
+          if (!ended.current) { ended.current = true; endTimer = setTimeout(() => end(hudRef.current?.matchWinner ?? -1, 'replay ended early'), 1200); }
+        },
         onStats(s: NetStats) {
           setStats(s);
           if (ended.current) return;
@@ -57,7 +64,9 @@ export function Fight({ p1, p2, seed, training, online, onEnd, onQuit }: Props) 
           else if (s.status === 'forfeit') { ended.current = true; end(online!.local, 'opponent disconnected'); }
         },
       };
-      if (online) {
+      if (replay) {
+        match = new ReplayMatch(replay, handlers);
+      } else if (online) {
         match = new OnlineMatch(p1, p2, seed, online.inputDelay, online.local, online.link, handlers);
         setBridged(match.bridged);
       } else {
@@ -89,7 +98,7 @@ export function Fight({ p1, p2, seed, training, online, onEnd, onQuit }: Props) 
       match?.stop();
       if (match) arena.destroy();
     };
-  }, [p1, p2, seed, training, online, onEnd, onQuit]);
+  }, [p1, p2, seed, training, online, replay, onEnd, onQuit]);
 
   return (
     <div className="flex h-full w-full items-center justify-center bg-black">
@@ -98,6 +107,7 @@ export function Fight({ p1, p2, seed, training, online, onEnd, onQuit }: Props) 
         {hud && <Hud hud={hud} p1={p1} p2={p2} />}
         {training && <InputDisplay inputs={inputs} />}
         {online && stats && <NetBadge stats={stats} local={online.local} bridged={bridged} />}
+        {replay && hud && <ReplayBadge frame={hud.frame} total={replay.inputs.length >> 1} />}
         {confirmQuit && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/70">
             <div className="border-2 border-gold bg-ink-2 px-10 py-8 text-center">
@@ -111,7 +121,7 @@ export function Fight({ p1, p2, seed, training, online, onEnd, onQuit }: Props) 
           </div>
         )}
         {error && <div className="absolute inset-x-0 top-1/2 bg-p1/90 p-4 text-center font-mono text-sm">{error}</div>}
-        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60"><kbd>Esc</kbd> {online ? 'disconnect' : 'quit'}</div>
+        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60"><kbd>Esc</kbd> {online ? 'disconnect' : replay ? 'stop' : 'quit'}</div>
       </div>
     </div>
   );
@@ -184,6 +194,17 @@ function NetBadge({ stats, local, bridged }: { stats: NetStats; local: 0 | 1; br
       <span className="text-mist">rb {stats.rollbacks}</span>
       {bridged && <span className="text-mist/60">bridged</span>}
       {bad && <span className="animate-pulse text-p1">{stats.status === 'ok' ? 'waiting for opponent' : 'connection lost'}</span>}
+    </div>
+  );
+}
+
+function ReplayBadge({ frame, total }: { frame: number; total: number }) {
+  const pct = total > 0 ? Math.min(1, frame / total) : 0;
+  return (
+    <div data-testid="replay-badge" className="pointer-events-none absolute bottom-3 left-4 flex items-center gap-3 font-mono text-[11px] uppercase tracking-widest">
+      <span className="animate-pulse text-gold">Replay</span>
+      <div className="h-1 w-32 bg-white/15"><div className="h-full bg-gold" style={{ transform: `scaleX(${pct})`, transformOrigin: 'left' }} /></div>
+      <span className="text-mist">{frame} / {total}</span>
     </div>
   );
 }
