@@ -82,6 +82,9 @@ Browser A  <== WebRTC DataChannel (inputs, ready, hashes) ==>  Browser B
   On mismatch: `onDesync({frame, localHash, remoteHash})` fires once, the match ends in a "Desync" results state, and the client offers "Download replay".
 - Replay: both peers record the confirmed input stream per match (2 x u16 per frame, interleaved P1, P2 from frame 1).
   Replay file = `{ version: 1, seed, characters, stage, inputDelay, inputs[] }`; `runReplay()` re-runs it offline in Training to reproduce desyncs.
+  The Worker answers a `replay` request with the stream recorded so far (local matches record every stepped frame the same way, with `inputDelay: 0`).
+  The Fight screen requests it when the match ends and waits at most 500 ms before showing Results, so the file is complete even on desync or disconnect.
+  "Download replay" saves it as JSON named `<p1>-vs-<p2>-<seed hex>-<frames>f.json`; the item is hidden when nothing was recorded.
   Live rollback state must equal the offline replay of the same inputs (asserted by the harness).
 - Clock sync: a `PING` is sent every 30 frames with a u32 millisecond timestamp (`floor(performance.now())`), echoed by `PONG`; RTT is measured from it.
   Frame advantage = `localFrame - (peerNewestInputFrame - inputDelay + RTT/2 in frames)`, smoothed with an EMA.
@@ -184,7 +187,7 @@ Screens:
 5. **Stage select** - 3 stages with parallax (milestone 3 may ship with 1, see risks).
 6. **Fight** - Pixi canvas + React HUD (health, round pips, timer, combo counter, input display in training).
    Online: only a "Disconnect" confirm; no pause.
-7. **Results** - winner / Desync state, rematch vote (both accept; status line shows the peer's vote), download replay, back to title.
+7. **Results** - winner / Desync state, rematch vote (both accept; status line shows the peer's vote), download replay (local and online), back to title.
 8. **Settings** - controls, input delay, audio, show hitboxes, resolution scale.
 
 Rendering: 1280x720 logical, scaled to fit, 60 fps.

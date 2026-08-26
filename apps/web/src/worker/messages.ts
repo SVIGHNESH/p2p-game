@@ -1,15 +1,17 @@
 import type { SimEvent } from '@gamep2p/sim';
-import type { StallReason } from '@gamep2p/netcode';
+import type { Replay, StallReason } from '@gamep2p/netcode';
 
 /** Main thread -> worker. */
 export type ToWorker =
-  | { type: 'start'; seed: number; chars: [unknown, unknown] }
+  | { type: 'start'; seed: number; chars: [unknown, unknown]; characters: [number, number] }
   /** Online: run a netcode Session for `local`; `net` messages are DataChannel bytes from the peer. */
   | { type: 'start-online'; seed: number; chars: [unknown, unknown]; local: 0 | 1; inputDelay: number; characters: [number, number] }
   | { type: 'input'; p1: number; p2: number }
   | { type: 'net'; bytes: Uint8Array }
   /** Online: a transferred RTCDataChannel; the worker then sends/receives directly, bypassing the main thread. */
   | { type: 'channel'; dc: RTCDataChannel }
+  /** Ask for the input stream recorded so far; answered with a 'replay' message. */
+  | { type: 'replay' }
   | { type: 'stop' };
 
 export interface NetStats {
@@ -29,4 +31,5 @@ export type FromWorker =
   | { type: 'stats'; stats: NetStats }
   /** Online (transferred channel only): the DataChannel closed. */
   | { type: 'closed' }
+  | { type: 'replay'; replay: Replay }
   | { type: 'error'; message: string };

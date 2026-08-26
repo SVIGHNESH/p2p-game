@@ -2,11 +2,22 @@ import { useCallback } from 'react';
 import { motion } from 'motion/react';
 import { useMenu } from './useMenu.js';
 
-interface Props { winner: number; p1: string; p2: string; rematch: (() => void) | null; back: () => void; reason?: string | null; status?: string | null }
+interface Props {
+  winner: number; p1: string; p2: string;
+  rematch: (() => void) | null;
+  /** Save the match's input stream as a replay file; null when none was recorded. */
+  download?: (() => void) | null;
+  back: () => void;
+  reason?: string | null;
+  status?: string | null;
+}
 
-export function Results({ winner, p1, p2, rematch, back, reason, status }: Props) {
-  const items = rematch ? ['Rematch', 'Back to title'] : ['Back to title'];
-  const onSelect = useCallback((i: number) => (rematch && i === 0 ? rematch() : back()), [rematch, back]);
+export function Results({ winner, p1, p2, rematch, download, back, reason, status }: Props) {
+  const items: Array<[string, () => void]> = [];
+  if (rematch) items.push(['Rematch', rematch]);
+  if (download) items.push(['Download replay', download]);
+  items.push(['Back to title', back]);
+  const onSelect = useCallback((i: number) => items[i]![1](), [items]);
   const [index] = useMenu(items.length, onSelect, back);
   const color = winner === 0 ? 'text-p1' : winner === 1 ? 'text-p2' : 'text-gold';
   const name = winner === 0 ? p1 : winner === 1 ? p2 : 'nobody';
@@ -18,7 +29,7 @@ export function Results({ winner, p1, p2, rematch, back, reason, status }: Props
         <div className={`display text-[clamp(120px,22vw,300px)] uppercase leading-[0.85] ${color}`}>{name}</div>
         {reason && <div className="mt-2 text-xs uppercase tracking-[0.3em] text-mist">{reason}</div>}
         <ul className="display mt-12 space-y-2 text-4xl">
-          {items.map((l, i) => (
+          {items.map(([l], i) => (
             <li key={l} className={`menu-item cursor-pointer ${i === index ? 'active' : 'text-white/85'}`} onClick={() => onSelect(i)}>{l}</li>
           ))}
         </ul>

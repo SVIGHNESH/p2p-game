@@ -1,6 +1,7 @@
 import { S_HITSTOP, S_PHASE, S_P1_WINS, S_P2_WINS, S_ROUND, S_TIMER, S_MATCH_WINNER, P_HP, P_COMBO, MAX_HP, pbase, parseCharacter, type Character, type SimEvent } from '@gamep2p/sim';
 import type { FromWorker, NetStats, ToWorker } from './worker/messages.js';
 import type { PeerLink } from './net/peer.js';
+import type { Replay } from '@gamep2p/netcode';
 import { InputPoller } from './input/poller.js';
 import { loadBindings } from './input/bindings.js';
 import kaelJson from '@gamep2p/sim/characters/kael.json';
@@ -63,9 +64,10 @@ export class LocalMatch {
     this.worker.onmessage = (ev: MessageEvent<FromWorker>) => {
       const m = ev.data;
       if (m.type === 'frame') h.onFrame(m.state, m.events);
+      else if (m.type === 'replay') this.replayWaiters.splice(0).forEach((w) => w(m.replay));
       else if (m.type === 'error') h.onError(m.message);
     };
-    this.post({ type: 'start', seed, chars: [CHARACTERS[p1], CHARACTERS[p2]] });
+    this.post({ type: 'start', seed, chars: [CHARACTERS[p1], CHARACTERS[p2]], characters: [CHARACTER_IDS.indexOf(p1), CHARACTER_IDS.indexOf(p2)] });
   }
 
   start(): void {
@@ -84,6 +86,13 @@ export class LocalMatch {
     if (p1 === this.lastSent[0] && p2 === this.lastSent[1]) return;
     this.lastSent = [p1, p2];
     this.post({ type: 'input', p1, p2 });
+  }
+
+  private readonly replayWaiters: Array<(r: Replay) => void> = [];
+
+  /** Input stream recorded so far; must be awaited before stop(). */
+  replay(): Promise<Replay> {
+    return new Promise((resolve) => { this.replayWaiters.push(resolve); this.post({ type: 'replay' }); });
   }
 
   /** Last sampled bitmasks (for the training input display). */
@@ -145,6 +154,7 @@ export class OnlineMatch {
       else if (m.type === 'send') link.send(m.bytes);
       else if (m.type === 'stats') h.onStats(m.stats);
       else if (m.type === 'closed') h.onPeerLeft();
+      else if (m.type === 'replay') this.replayWaiters.splice(0).forEach((w) => w(m.replay));
       else if (m.type === 'error') h.onError(m.message);
     };
     this.worker.postMessage({
@@ -161,6 +171,13 @@ export class OnlineMatch {
     }
     this.bridged = bridged;
     link.rebind({ onPeerLeft: () => h.onPeerLeft(), onData: bridged ? (b) => this.receive(b) : () => {} });
+  }
+
+  private readonly replayWaiters: Array<(r: Replay) => void> = [];
+
+  /** Confirmed input stream recorded so far; must be awaited before stop(). */
+  replay(): Promise<Replay> {
+    return new Promise((resolve) => { this.replayWaiters.push(resolve); this.worker.postMessage({ type: 'replay' } satisfies ToWorker); });
   }
 
   /** True when DataChannel bytes go through the main thread instead of the worker. */

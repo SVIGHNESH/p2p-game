@@ -4,9 +4,10 @@ import { Arena, VIEW_H, VIEW_W } from '../render/arena.js';
 import { hudFrom, LocalMatch, OnlineMatch, type CharacterId, type HudState } from '../match.js';
 import type { OnlineStart } from './Lobby.js';
 import type { NetStats } from '../worker/messages.js';
+import type { Replay } from '@gamep2p/netcode';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
 
-interface Props { p1: CharacterId; p2: CharacterId; seed: number; training: boolean; online?: OnlineStart; onEnd: (winner: number, reason?: string) => void; onQuit: () => void }
+interface Props { p1: CharacterId; p2: CharacterId; seed: number; training: boolean; online?: OnlineStart; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
 
 const PHASE_MATCH_END = 3;
 
@@ -30,6 +31,11 @@ export function Fight({ p1, p2, seed, training, online, onEnd, onQuit }: Props) 
     let endTimer: ReturnType<typeof setTimeout> | null = null;
     arena.init(el).then(() => {
       if (!alive) { arena.destroy(); return; }
+      // Grab the replay before the worker is terminated on unmount; never block the exit on it.
+      const end = (winner: number, reason?: string) => {
+        const timeout = new Promise<null>((r) => setTimeout(() => r(null), 500));
+        Promise.race([match?.replay() ?? null, timeout]).then((replay) => { if (alive) onEnd(winner, replay, reason); });
+      };
       const handlers = {
         onFrame(state: Int32Array, events: Parameters<Arena['render']>[1]) {
           arena.render(state, events);
@@ -37,18 +43,18 @@ export function Fight({ p1, p2, seed, training, online, onEnd, onQuit }: Props) 
           setHud(h);
           if (h.phase === PHASE_MATCH_END && !ended.current) {
             ended.current = true;
-            endTimer = setTimeout(() => onEnd(h.matchWinner), 2200);
+            endTimer = setTimeout(() => end(h.matchWinner), 2200);
           }
         },
         onError: setError,
         onPeerLeft() {
-          if (!ended.current) { ended.current = true; onEnd(online!.local, 'opponent left'); }
+          if (!ended.current) { ended.current = true; end(online!.local, 'opponent left'); }
         },
         onStats(s: NetStats) {
           setStats(s);
           if (ended.current) return;
-          if (s.desynced) { ended.current = true; onEnd(-1, 'desync detected'); }
-          else if (s.status === 'forfeit') { ended.current = true; onEnd(online!.local, 'opponent disconnected'); }
+          if (s.desynced) { ended.current = true; end(-1, 'desync detected'); }
+          else if (s.status === 'forfeit') { ended.current = true; end(online!.local, 'opponent disconnected'); }
         },
       };
       if (online) {

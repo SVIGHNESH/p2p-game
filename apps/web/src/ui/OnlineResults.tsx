@@ -4,14 +4,14 @@ import { Results } from './Results.js';
 import { loadInputDelay } from '../prefs.js';
 import type { OnlineStart } from './Lobby.js';
 
-interface Props { winner: number; start: OnlineStart; reason: string | null; rematch: (seed: number, inputDelay: number) => void; back: () => void }
+interface Props { winner: number; start: OnlineStart; reason: string | null; download: (() => void) | null; rematch: (seed: number, inputDelay: number) => void; back: () => void }
 
 /**
  * Online results: a rematch vote over the still-open DataChannel. Each side resends REMATCH every
  * 300 ms until it sees the peer's; P1 then sends START (new seed) five times and both go straight
  * back into the fight with the same characters. Leaving sends BYE so the peer stops waiting.
  */
-export function OnlineResults({ winner, start, reason, rematch, back }: Props) {
+export function OnlineResults({ winner, start, reason, download, rematch, back }: Props) {
   const { link, local } = start;
   const gone = reason !== null; // opponent left / disconnected / desync: no rematch possible
   const [voted, setVoted] = useState(false);
@@ -75,7 +75,7 @@ export function OnlineResults({ winner, start, reason, rematch, back }: Props) {
 
   return (
     <Results
-      winner={winner} p1={start.p1} p2={start.p2} reason={reason} status={status}
+      winner={winner} p1={start.p1} p2={start.p2} reason={reason} status={status} download={download}
       rematch={peerLeft ? null : () => setVoted(true)}
       back={leave}
     />

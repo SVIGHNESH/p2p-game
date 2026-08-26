@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { createState, parseCharacter, step, type Chars, type SimEvent } from '@gamep2p/sim';
-import { Session } from '@gamep2p/netcode';
+import { Session, type Replay } from '@gamep2p/netcode';
 import { Encoder, decode, MsgType, type Message } from '@gamep2p/protocol';
 import type { FromWorker, NetStats, ToWorker } from './messages.js';
 
@@ -10,6 +10,8 @@ let chars: Chars | null = null;
 let inputs: [number, number] = [0, 0];
 let timer: ReturnType<typeof setInterval> | null = null;
 let nextTick = 0;
+// Local mode replay recording (online mode records inside the Session).
+let localReplay: Replay | null = null;
 
 // Online mode
 let session: Session | null = null;
@@ -111,6 +113,7 @@ function loop(): void {
     while (now >= nextTick && n < 4) {
       const events: SimEvent[] = [];
       step(state, inputs, chars, (e) => events.push(e));
+      localReplay?.inputs.push(inputs[0], inputs[1]);
       postFrame(state, events);
       nextTick += MS_PER_FRAME;
       n++;
@@ -127,6 +130,7 @@ function stop(): void {
   timer = null;
   state = null;
   session = null;
+  localReplay = null;
   chars = null;
   channel?.close();
   channel = null;
@@ -139,6 +143,7 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       stop();
       chars = [parseCharacter(m.chars[0]), parseCharacter(m.chars[1])];
       state = createState(m.seed);
+      localReplay = { version: 1, seed: m.seed, characters: m.characters, stage: 0, inputDelay: 0, inputs: [] };
       inputs = [0, 0];
       nextTick = performance.now();
       // 4 ms interval: the loop itself decides when a frame is due, so timer drift never changes sim speed.
@@ -169,6 +174,9 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       channel.binaryType = 'arraybuffer';
       channel.onmessage = (ev) => receiveNet(new Uint8Array(ev.data as ArrayBuffer));
       channel.onclose = () => post({ type: 'closed' });
+    } else if (m.type === 'replay') {
+      const replay = session ? session.replay() : localReplay ? { ...localReplay, inputs: localReplay.inputs.slice() } : null;
+      if (replay) post({ type: 'replay', replay });
     } else if (m.type === 'stop') {
       stop();
     }
