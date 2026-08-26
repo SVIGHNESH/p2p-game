@@ -241,6 +241,11 @@ export class ReplayMatch {
 
   start(): void {}
 
+  /** Pause/resume, step one frame (while paused) or set speed (0.25..4). */
+  control(c: { paused?: boolean; step?: boolean; speed?: number }): void {
+    this.worker.postMessage({ type: 'playback', ...c } satisfies ToWorker);
+  }
+
   replay(): Promise<Replay> {
     return Promise.reject(new Error('playback does not record'));
   }

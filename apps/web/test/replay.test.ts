@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runReplay, type Replay } from '@gamep2p/netcode';
 import { parseCharacter } from '@gamep2p/sim';
-import { parseReplayFile, replayFileName, serializeReplay } from '../src/replay.js';
+import { parseReplayFile, replayFileName, serializeReplay, stepSpeed } from '../src/replay.js';
 import { CHARACTERS } from '../src/match.js';
 
 const r: Replay = { version: 1, seed: 0x1a2b3c4d, characters: [0, 1], stage: 0, inputDelay: 2, inputs: [0, 0, 1, 0, 0, 2] };
@@ -33,5 +33,16 @@ describe('parseReplayFile', () => {
     expect(() => parseReplayFile(JSON.stringify({ ...r, inputs: [1] }))).toThrow('bad input stream');
     expect(() => parseReplayFile(JSON.stringify({ ...r, inputs: [1, 70000] }))).toThrow('bad input value');
     expect(() => parseReplayFile(JSON.stringify({ ...r, seed: -1 }))).toThrow('bad seed');
+  });
+});
+
+describe('stepSpeed', () => {
+  it('walks the speed ladder and clamps at both ends', () => {
+    expect(stepSpeed(1, 1)).toBe(2);
+    expect(stepSpeed(2, 1)).toBe(4);
+    expect(stepSpeed(4, 1)).toBe(4);
+    expect(stepSpeed(1, -1)).toBe(0.5);
+    expect(stepSpeed(0.25, -1)).toBe(0.25);
+    expect(stepSpeed(3, 1)).toBe(2); // unknown speed restarts from 1x
   });
 });

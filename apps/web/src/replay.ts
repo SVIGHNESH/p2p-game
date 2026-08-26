@@ -72,3 +72,12 @@ export function pickReplayFile(): Promise<Replay | null> {
     input.click();
   });
 }
+
+export const PLAYBACK_SPEEDS = [0.25, 0.5, 1, 2, 4] as const;
+
+/** Next slower (-1) or faster (+1) playback speed, clamped at the ends of PLAYBACK_SPEEDS; unknown speeds restart from 1x. */
+export function stepSpeed(speed: number, dir: -1 | 1): number {
+  const i = PLAYBACK_SPEEDS.indexOf(speed as (typeof PLAYBACK_SPEEDS)[number]);
+  const at = i < 0 ? PLAYBACK_SPEEDS.indexOf(1) : i;
+  return PLAYBACK_SPEEDS[Math.min(PLAYBACK_SPEEDS.length - 1, Math.max(0, at + dir))]!;
+}

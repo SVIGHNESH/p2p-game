@@ -15,6 +15,9 @@ let localReplay: Replay | null = null;
 // Playback mode: recorded stream and the next frame index to step.
 let playback: number[] | null = null;
 let playbackAt = 0;
+let playbackPaused = false;
+let playbackSpeed = 1;
+let playbackStep = 0; // single frames requested while paused
 
 // Online mode
 let session: Session | null = null;
@@ -115,6 +118,11 @@ function loop(): void {
     // Catch up at most 4 frames when the tab was throttled; beyond that just resync the clock.
     while (now >= nextTick && n < 4) {
       if (playback) {
+        if (playbackPaused) {
+          // Paused: hold the clock, unless a single step was requested.
+          if (playbackStep === 0) { nextTick = now; break; }
+          playbackStep--;
+        }
         if (playbackAt * 2 >= playback.length) {
           playback = null;
           post({ type: 'replay-end' });
@@ -127,7 +135,7 @@ function loop(): void {
       step(state, inputs, chars, (e) => events.push(e));
       localReplay?.inputs.push(inputs[0], inputs[1]);
       postFrame(state, events);
-      nextTick += MS_PER_FRAME;
+      nextTick += playback ? MS_PER_FRAME / playbackSpeed : MS_PER_FRAME;
       n++;
     }
   }
@@ -167,6 +175,9 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       state = createState(m.seed);
       playback = m.inputs;
       playbackAt = 0;
+      playbackPaused = false;
+      playbackSpeed = 1;
+      playbackStep = 0;
       inputs = [0, 0];
       nextTick = performance.now();
       timer = setInterval(loop, 4);
@@ -187,6 +198,10 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       postFrame(session.state, []);
       nextTick = performance.now();
       timer = setInterval(loop, 4);
+    } else if (m.type === 'playback') {
+      if (m.paused !== undefined) { playbackPaused = m.paused; playbackStep = 0; nextTick = performance.now(); }
+      if (m.step && playbackPaused) playbackStep++;
+      if (m.speed !== undefined && Number.isFinite(m.speed)) playbackSpeed = Math.min(4, Math.max(0.25, m.speed));
     } else if (m.type === 'input') {
       if (!playback) inputs = [m.p1, m.p2];
     } else if (m.type === 'net') {

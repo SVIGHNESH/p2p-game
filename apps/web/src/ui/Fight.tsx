@@ -5,6 +5,7 @@ import { hudFrom, LocalMatch, OnlineMatch, ReplayMatch, type CharacterId, type H
 import type { OnlineStart } from './Lobby.js';
 import type { NetStats } from '../worker/messages.js';
 import type { Replay } from '@gamep2p/netcode';
+import { stepSpeed } from '../replay.js';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
 
 interface Props { p1: CharacterId; p2: CharacterId; seed: number; training: boolean; online?: OnlineStart; /** Playback of a recorded stream instead of a live match. */ replay?: Replay; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
@@ -22,6 +23,8 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
   const [scale, setScale] = useState(1);
   const ended = useRef(false);
   const hudRef = useRef<HudState | null>(null);
+  const [playback, setPlayback] = useState<PlaybackState>({ paused: false, speed: 1 });
+  const playbackRef = useRef<PlaybackState>(playback);
 
   useEffect(() => {
     const el = host.current!;
@@ -83,7 +86,22 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
     const fit = () => setScale(Math.min(window.innerWidth / VIEW_W, window.innerHeight / VIEW_H));
     fit();
     window.addEventListener('resize', fit);
+    const setPb = (next: PlaybackState) => {
+      playbackRef.current = next;
+      setPlayback(next);
+      (match as ReplayMatch | null)?.control({ paused: next.paused, speed: next.speed });
+    };
     const onKey = (e: KeyboardEvent) => {
+      if (replay && match instanceof ReplayMatch) {
+        const pb = playbackRef.current;
+        if (e.code === 'Space') { e.preventDefault(); return setPb({ ...pb, paused: !pb.paused }); }
+        if (e.code === 'ArrowRight' || e.code === 'Period') {
+          if (!pb.paused) setPb({ ...pb, paused: true });
+          return match.control({ step: true });
+        }
+        if (e.code === 'BracketLeft') return setPb({ ...pb, speed: stepSpeed(pb.speed, -1) });
+        if (e.code === 'BracketRight') return setPb({ ...pb, speed: stepSpeed(pb.speed, 1) });
+      }
       if (e.code !== 'Escape') return;
       if (!online) return onQuit();
       setConfirmQuit((c) => !c);
@@ -107,7 +125,7 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
         {hud && <Hud hud={hud} p1={p1} p2={p2} />}
         {training && <InputDisplay inputs={inputs} />}
         {online && stats && <NetBadge stats={stats} local={online.local} bridged={bridged} />}
-        {replay && hud && <ReplayBadge frame={hud.frame} total={replay.inputs.length >> 1} />}
+        {replay && hud && <ReplayBadge frame={hud.frame} total={replay.inputs.length >> 1} playback={playback} />}
         {confirmQuit && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/70">
             <div className="border-2 border-gold bg-ink-2 px-10 py-8 text-center">
@@ -121,7 +139,7 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
           </div>
         )}
         {error && <div className="absolute inset-x-0 top-1/2 bg-p1/90 p-4 text-center font-mono text-sm">{error}</div>}
-        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60"><kbd>Esc</kbd> {online ? 'disconnect' : replay ? 'stop' : 'quit'}</div>
+        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60">{replay && <><kbd>Space</kbd> pause <kbd>→</kbd> step <kbd>[</kbd> <kbd>]</kbd> speed </>}<kbd>Esc</kbd> {online ? 'disconnect' : replay ? 'stop' : 'quit'}</div>
       </div>
     </div>
   );
@@ -198,11 +216,14 @@ function NetBadge({ stats, local, bridged }: { stats: NetStats; local: 0 | 1; br
   );
 }
 
-function ReplayBadge({ frame, total }: { frame: number; total: number }) {
+interface PlaybackState { paused: boolean; speed: number }
+
+function ReplayBadge({ frame, total, playback }: { frame: number; total: number; playback: PlaybackState }) {
   const pct = total > 0 ? Math.min(1, frame / total) : 0;
   return (
-    <div data-testid="replay-badge" className="pointer-events-none absolute bottom-3 left-4 flex items-center gap-3 font-mono text-[11px] uppercase tracking-widest">
-      <span className="animate-pulse text-gold">Replay</span>
+    <div data-testid="replay-badge" data-paused={playback.paused} data-speed={playback.speed} className="pointer-events-none absolute bottom-3 left-4 flex items-center gap-3 font-mono text-[11px] uppercase tracking-widest">
+      <span className={playback.paused ? 'text-white' : 'animate-pulse text-gold'}>{playback.paused ? 'Paused' : 'Replay'}</span>
+      {playback.speed !== 1 && <span className="text-gold">{playback.speed}x</span>}
       <div className="h-1 w-32 bg-white/15"><div className="h-full bg-gold" style={{ transform: `scaleX(${pct})`, transformOrigin: 'left' }} /></div>
       <span className="text-mist">{frame} / {total}</span>
     </div>
