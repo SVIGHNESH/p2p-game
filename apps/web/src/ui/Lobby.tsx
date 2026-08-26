@@ -1,3 +1,4 @@
+import { loadInputDelay } from '../prefs.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { decode, encode, MsgType } from '@gamep2p/protocol';
@@ -12,12 +13,6 @@ interface Props { go: (s: Screen) => void; back: () => void; initialRoom: RoomRe
 
 const STAGES: LobbyStage[] = ['signaling', 'waiting', 'ice', 'connected'];
 const LABEL: Record<LobbyStage, string> = { signaling: 'Signaling', waiting: 'Waiting for opponent', ice: 'Connecting P2P', connected: 'Connected', failed: 'Failed' };
-const INPUT_DELAY_KEY = 'gamep2p.inputDelay.v1';
-
-export function loadInputDelay(): number {
-  const v = Number(localStorage.getItem(INPUT_DELAY_KEY));
-  return Number.isInteger(v) && v >= 0 && v <= 5 ? v : 2;
-}
 
 /**
  * Online lobby. Create -> share link; Join -> paste code+token or arrive via link.

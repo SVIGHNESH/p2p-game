@@ -160,7 +160,7 @@ Browser A  <== WebRTC DataChannel (inputs, ready, hashes) ==>  Browser B
   `forfeit` (10 s silence) or peer `leave`/channel close ends the match with the local player as winner; a hash mismatch ends it as `desync detected` with no winner.
 - Online input: the local player always uses the P1 bindings / pad 0, whichever slot they hold.
 - Escape during an online fight opens a Disconnect confirm instead of quitting immediately.
-- Input delay is stored in `localStorage` key `gamep2p.inputDelay.v1` (0..5, default 2); P1's value is used for the match.
+- Input delay is stored in `localStorage` key `gamep2p.inputDelay.v1` (0..5, default 2), adjustable from the Settings screen's stepper (`src/prefs.ts` clamps on load and save); P1's value is used for the match and sent in `START`.
 
 ### 5.2 UX (must look professional)
 

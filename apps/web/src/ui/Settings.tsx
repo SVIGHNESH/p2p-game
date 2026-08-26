@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
+import { INPUT_DELAY_MAX, INPUT_DELAY_MIN, loadInputDelay, saveInputDelay } from '../prefs.js';
 import { ACTIONS, keyLabel, loadBindings, saveBindings, type Action, type Bindings } from '../input/bindings.js';
 
 /** Controls remapping: click a key cell, press the new key. Saved to localStorage. */
 export function Settings({ back }: { back: () => void }) {
   const [b, setB] = useState<[Bindings, Bindings]>(loadBindings);
   const [listening, setListening] = useState<{ p: 0 | 1; a: Action } | null>(null);
+  const [delay, setDelay] = useState<number>(loadInputDelay);
+  const bumpDelay = (d: number) => setDelay(saveInputDelay(delay + d));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -24,12 +27,12 @@ export function Settings({ back }: { back: () => void }) {
   }, [listening, b, back]);
 
   return (
-    <div className="title-bg relative h-full w-full px-[8vw] py-[6vh]">
+    <div className="title-bg relative h-full w-full overflow-y-auto px-[8vw] py-[5vh]">
       <div className="scanlines absolute inset-0 opacity-70" />
       <div className="relative z-10">
-        <div className="display text-8xl leading-none">Controls</div>
+        <div className="display text-7xl leading-none">Controls</div>
         <div className="mt-2 text-xs uppercase tracking-[0.3em] text-mist">{listening ? `Press a key for P${listening.p + 1} ${listening.a}` : 'Click a key to rebind · Esc to go back'}</div>
-        <div className="mt-10 grid grid-cols-2 gap-16">
+        <div className="mt-6 grid grid-cols-2 gap-16">
           {([0, 1] as const).map((p) => (
             <div key={p}>
               <div className={`display text-3xl ${p === 0 ? 'text-p1' : 'text-p2'}`}>Player {p + 1}</div>
@@ -37,8 +40,8 @@ export function Settings({ back }: { back: () => void }) {
                 <tbody>
                   {ACTIONS.map((a) => (
                     <tr key={a} className="border-t border-white/10">
-                      <td className="py-2 uppercase tracking-widest text-mist">{a}</td>
-                      <td className="py-2 text-right">
+                      <td className="py-1.5 uppercase tracking-widest text-mist">{a}</td>
+                      <td className="py-1.5 text-right">
                         <button onClick={() => setListening({ p, a })} className={`cursor-pointer ${listening?.p === p && listening.a === a ? 'animate-pulse' : ''}`}>
                           <kbd className={listening?.p === p && listening.a === a ? 'border-gold text-gold' : ''}>{keyLabel(b[p][a])}</kbd>
                         </button>
@@ -49,6 +52,17 @@ export function Settings({ back }: { back: () => void }) {
               </table>
             </div>
           ))}
+        </div>
+        <div className="mt-6 flex items-center gap-8 border-t border-white/10 pt-5">
+          <div>
+            <div className="display text-3xl text-gold">Online</div>
+            <div className="text-xs uppercase tracking-[0.3em] text-mist">Input delay · frames of lag traded for fewer rollbacks · host's value is used</div>
+          </div>
+          <div className="ml-auto flex items-center gap-3">
+            <button aria-label="Decrease input delay" onClick={() => bumpDelay(-1)} disabled={delay <= INPUT_DELAY_MIN} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>-</kbd></button>
+            <div className="display w-16 text-center text-4xl tabular-nums" data-testid="input-delay">{delay}</div>
+            <button aria-label="Increase input delay" onClick={() => bumpDelay(1)} disabled={delay >= INPUT_DELAY_MAX} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>+</kbd></button>
+          </div>
         </div>
       </div>
     </div>
