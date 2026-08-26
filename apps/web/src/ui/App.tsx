@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Title } from './Title.js';
 import { Fight } from './Fight.js';
 import { Results } from './Results.js';
+import { OnlineResults } from './OnlineResults.js';
 import { Settings } from './Settings.js';
 import type { CharacterId } from '../match.js';
 import { Lobby, type OnlineStart } from './Lobby.js';
@@ -40,9 +41,9 @@ export function App() {
             />
           )}
           {screen.name === 'online-results' && (
-            <Results
-              winner={screen.winner} p1={screen.start.p1} p2={screen.start.p2} reason={screen.reason}
-              rematch={null}
+            <OnlineResults
+              winner={screen.winner} start={screen.start} reason={screen.reason}
+              rematch={(seed, inputDelay) => setScreen({ name: 'online-fight', start: { ...screen.start, seed, inputDelay } })}
               back={() => { screen.start.link.close(); history.replaceState(null, '', location.pathname); setScreen({ name: 'title' }); }}
             />
           )}

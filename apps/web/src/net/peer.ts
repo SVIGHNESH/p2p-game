@@ -162,6 +162,11 @@ export class PeerLink {
     this.attachChannel(dc, false);
   }
 
+  /** True while this link still owns an open DataChannel (false after a Worker transfer or close). */
+  hasChannel(): boolean {
+    return this.dc?.readyState === 'open';
+  }
+
   send(bytes: Uint8Array): void {
     if (this.dc?.readyState === 'open') this.dc.send(bytes as Uint8Array<ArrayBuffer>);
   }

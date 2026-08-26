@@ -160,6 +160,12 @@ Browser A  <== WebRTC DataChannel (inputs, ready, hashes) ==>  Browser B
   `forfeit` (10 s silence) or peer `leave`/channel close ends the match with the local player as winner; a hash mismatch ends it as `desync detected` with no winner.
 - Online input: the local player always uses the P1 bindings / pad 0, whichever slot they hold.
 - Escape during an online fight opens a Disconnect confirm instead of quitting immediately.
+- Rematch (`src/ui/OnlineResults.tsx`): after a completed online match the DataChannel stays open and the results screen holds a vote.
+  Choosing Rematch sends `REMATCH` every 300 ms until the screen unmounts (the channel is unreliable, and a peer that voted first still needs ours).
+  When P1 has seen both votes it sends `START` with a fresh seed and P1's input delay five times, 60 ms apart, and both peers re-enter the fight with the same characters and slots.
+  Back to title sends `BYE`; receiving `BYE` (or the connection dropping) shows `Opponent left` and removes the Rematch option.
+  Matches that ended by `opponent left` / `opponent disconnected` / `desync detected` offer no rematch.
+  The Worker ignores any late `REMATCH` that arrives after the new session starts.
 - Input delay is stored in `localStorage` key `gamep2p.inputDelay.v1` (0..5, default 2), adjustable from the Settings screen's stepper (`src/prefs.ts` clamps on load and save); P1's value is used for the match and sent in `START`.
 
 ### 5.2 UX (must look professional)
@@ -178,7 +184,7 @@ Screens:
 5. **Stage select** - 3 stages with parallax (milestone 3 may ship with 1, see risks).
 6. **Fight** - Pixi canvas + React HUD (health, round pips, timer, combo counter, input display in training).
    Online: only a "Disconnect" confirm; no pause.
-7. **Results** - winner / Desync state, rematch vote (both accept), download replay, back to lobby.
+7. **Results** - winner / Desync state, rematch vote (both accept; status line shows the peer's vote), download replay, back to title.
 8. **Settings** - controls, input delay, audio, show hitboxes, resolution scale.
 
 Rendering: 1280x720 logical, scaled to fit, 60 fps.

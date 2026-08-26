@@ -2,9 +2,9 @@ import { useCallback } from 'react';
 import { motion } from 'motion/react';
 import { useMenu } from './useMenu.js';
 
-interface Props { winner: number; p1: string; p2: string; rematch: (() => void) | null; back: () => void; reason?: string | null }
+interface Props { winner: number; p1: string; p2: string; rematch: (() => void) | null; back: () => void; reason?: string | null; status?: string | null }
 
-export function Results({ winner, p1, p2, rematch, back, reason }: Props) {
+export function Results({ winner, p1, p2, rematch, back, reason, status }: Props) {
   const items = rematch ? ['Rematch', 'Back to title'] : ['Back to title'];
   const onSelect = useCallback((i: number) => (rematch && i === 0 ? rematch() : back()), [rematch, back]);
   const [index] = useMenu(items.length, onSelect, back);
@@ -22,6 +22,7 @@ export function Results({ winner, p1, p2, rematch, back, reason }: Props) {
             <li key={l} className={`menu-item cursor-pointer ${i === index ? 'active' : 'text-white/85'}`} onClick={() => onSelect(i)}>{l}</li>
           ))}
         </ul>
+        {status && <div data-testid="rematch-status" className="mt-6 text-xs uppercase tracking-[0.3em] text-gold">{status}</div>}
       </motion.div>
     </div>
   );
