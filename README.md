@@ -20,3 +20,6 @@ pnpm typecheck
 - `packages/sim` - deterministic simulation (Int32Array state, fixed-point math, data-driven characters in `characters/*.json`).
 - `packages/protocol` - binary DataChannel codec and Zod signaling schemas.
 - `packages/netcode` - transport-agnostic rollback `Session` (input delay, prediction, snapshot ring, desync hashes, clock sync, replay) with a two-peer latency/loss harness.
+- `apps/web` - Vite + React 19 + Pixi 8 + Tailwind 4 client: title, local versus, training (hitbox overlay + input display), controls remapping, results/rematch.
+  The sim runs in a Web Worker at 60 Hz; the main thread polls input and renders.
+  `pnpm --filter @gamep2p/web dev` then open http://localhost:5173.

@@ -128,6 +128,15 @@ Browser A  <== WebRTC DataChannel (inputs, ready, hashes) ==>  Browser B
 - Keyboard and Gamepad API are **polled** once per tick into a u16 bitmask; the Worker receives the bitmask via `postMessage`.
   Event-driven input drops presses between frames.
 - Gamepad-first menu navigation.
+- Sampling rule: the main thread keeps a held-key set from `keydown`/`keyup` (`KeyboardEvent.code`, so layouts do not matter) and samples it plus `navigator.getGamepads()` on every animation frame, posting `{p1, p2}` only when a mask changes.
+  A 16 ms `setInterval` keeps sampling while `requestAnimationFrame` is paused in a hidden tab.
+- Default keyboard: P1 `WASD` + `UIJK`, P2 arrows + numpad `4/5/1/2`.
+  Gamepad standard mapping: dpad or left stick (deadzone 0.5) = directions, `X/Y` = LP/RP, `A/B` = LK/RK; pad 0 is P1, pad 1 is P2.
+- Bindings are stored in `localStorage` key `gamep2p.bindings.v1` as `[Bindings, Bindings]` of key codes; unknown keys fall back to defaults.
+- Worker loop: a 4 ms `setInterval` checks `performance.now()` against a fixed 16.67 ms schedule and steps at most 4 frames per wake, resyncing the schedule if it falls further behind, so timer drift never changes sim speed.
+  Each stepped frame posts a copy of the state (`Int32Array.slice()`, transferred) plus that frame's events.
+- Renderer/HUD read only that snapshot: the sim owns all gameplay state, the renderer owns only cosmetic state (sparks, shake, banners).
+  Intro banners key off the `PreRound -> Fight` phase transition, not the `round_start` event (which fires at the start of pre-round).
 
 ### 5.2 UX (must look professional)
 

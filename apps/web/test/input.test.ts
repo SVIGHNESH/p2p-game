@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { IN_DOWN, IN_LK, IN_LP, IN_RIGHT, IN_UP, createState, MAX_HP } from '@gamep2p/sim';
+import { padMask } from '../src/input/poller.js';
+import { hudFrom } from '../src/match.js';
+import { DEFAULT_P1, DEFAULT_P2, ACTIONS } from '../src/input/bindings.js';
+
+function pad(pressed: number[], axes: number[] = [0, 0]): Gamepad {
+  const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i), touched: false, value: 0 }));
+  return { buttons, axes } as unknown as Gamepad;
+}
+
+describe('gamepad mapping', () => {
+  it('maps dpad, stick and face buttons to the sim bitmask', () => {
+    expect(padMask(pad([12, 15, 2, 0]))).toBe(IN_UP | IN_RIGHT | IN_LP | IN_LK);
+    expect(padMask(pad([], [0.9, 0.8]))).toBe(IN_RIGHT | IN_DOWN);
+    expect(padMask(pad([], [0.3, -0.3]))).toBe(0);
+  });
+});
+
+describe('default bindings', () => {
+  it('do not overlap between players', () => {
+    const p1 = new Set(ACTIONS.map((a) => DEFAULT_P1[a]));
+    for (const a of ACTIONS) expect(p1.has(DEFAULT_P2[a])).toBe(false);
+  });
+});
+
+describe('hudFrom', () => {
+  it('reads full health and round 1 from a fresh state', () => {
+    const h = hudFrom(createState(1));
+    expect(h.hp).toEqual([1, 1]);
+    expect(h.round).toBe(0);
+    expect(h.wins).toEqual([0, 0]);
+    expect(h.timer).toBe(99);
+    expect(MAX_HP).toBeGreaterThan(0);
+  });
+});

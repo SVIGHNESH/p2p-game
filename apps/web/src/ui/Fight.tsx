@@ -1,0 +1,133 @@
+import { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
+import { Arena, VIEW_H, VIEW_W } from '../render/arena.js';
+import { hudFrom, LocalMatch, type CharacterId, type HudState } from '../match.js';
+import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
+
+interface Props { p1: CharacterId; p2: CharacterId; seed: number; training: boolean; onEnd: (winner: number) => void; onQuit: () => void }
+
+const PHASE_MATCH_END = 3;
+
+export function Fight({ p1, p2, seed, training, onEnd, onQuit }: Props) {
+  const host = useRef<HTMLDivElement>(null);
+  const [hud, setHud] = useState<HudState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [inputs, setInputs] = useState<[number, number]>([0, 0]);
+  const [scale, setScale] = useState(1);
+  const ended = useRef(false);
+
+  useEffect(() => {
+    const el = host.current!;
+    const arena = new Arena();
+    arena.showBoxes = training;
+    let match: LocalMatch | null = null;
+    let alive = true;
+    let endTimer: ReturnType<typeof setTimeout> | null = null;
+    arena.init(el).then(() => {
+      if (!alive) { arena.destroy(); return; }
+      match = new LocalMatch(p1, p2, seed, {
+        onFrame(state, events) {
+          arena.render(state, events);
+          const h = hudFrom(state);
+          setHud(h);
+          if (h.phase === PHASE_MATCH_END && !ended.current) {
+            ended.current = true;
+            endTimer = setTimeout(() => onEnd(h.matchWinner), 2200);
+          }
+        },
+        onError: setError,
+      });
+      arena.setCharacters(match.chars);
+      match.start();
+      // Input display for training: mirror what the poller samples.
+      if (training) {
+        const id = setInterval(() => setInputs(match!.sampleForDisplay()), 33);
+        el.dataset['inputTimer'] = String(id);
+      }
+    });
+    const fit = () => setScale(Math.min(window.innerWidth / VIEW_W, window.innerHeight / VIEW_H));
+    fit();
+    window.addEventListener('resize', fit);
+    const onKey = (e: KeyboardEvent) => { if (e.code === 'Escape') onQuit(); };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      alive = false;
+      window.removeEventListener('resize', fit);
+      window.removeEventListener('keydown', onKey);
+      if (endTimer) clearTimeout(endTimer);
+      if (el.dataset['inputTimer']) clearInterval(Number(el.dataset['inputTimer']));
+      match?.stop();
+      if (match) arena.destroy();
+    };
+  }, [p1, p2, seed, training, onEnd, onQuit]);
+
+  return (
+    <div className="flex h-full w-full items-center justify-center bg-black">
+      <div className="relative" style={{ width: VIEW_W, height: VIEW_H, transform: `scale(${scale})`, transformOrigin: 'center' }}>
+        <div ref={host} className="absolute inset-0" />
+        {hud && <Hud hud={hud} p1={p1} p2={p2} />}
+        {training && <InputDisplay inputs={inputs} />}
+        {error && <div className="absolute inset-x-0 top-1/2 bg-p1/90 p-4 text-center font-mono text-sm">{error}</div>}
+        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60"><kbd>Esc</kbd> quit</div>
+      </div>
+    </div>
+  );
+}
+
+function Hud({ hud, p1, p2 }: { hud: HudState; p1: string; p2: string }) {
+  const low = hud.timer <= 10;
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-0 select-none px-8 pt-6">
+      <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-6">
+        <Health side={0} value={hud.hp[0]} wins={hud.wins[0]} name={p1} combo={hud.combo[0]} />
+        <motion.div key={hud.timer} className={`display w-28 text-center text-[64px] leading-none ${low ? 'text-p1' : 'text-gold'}`}
+          initial={low ? { scale: 1.25 } : false} animate={{ scale: 1 }} transition={{ duration: 0.2 }}>
+          {hud.timer.toString().padStart(2, '0')}
+        </motion.div>
+        <Health side={1} value={hud.hp[1]} wins={hud.wins[1]} name={p2} combo={hud.combo[1]} />
+      </div>
+      <div className="mt-1 text-center text-[11px] uppercase tracking-[0.3em] text-mist">Round {hud.round + 1}</div>
+    </div>
+  );
+}
+
+function Health({ side, value, wins, name, combo }: { side: 0 | 1; value: number; wins: number; name: string; combo: number }) {
+  const flip = side === 1;
+  const color = side === 0 ? 'bg-p1' : 'bg-p2';
+  return (
+    <div className={flip ? 'text-right' : ''}>
+      <div className={`hp-track ${flip ? 'flip' : ''}`}>
+        <div className="hp-ghost" style={{ transform: `scaleX(${value})` }} />
+        <div className={`hp-fill ${color}`} style={{ transform: `scaleX(${value})` }} />
+      </div>
+      <div className={`mt-2 flex items-center gap-3 ${flip ? 'flex-row-reverse' : ''}`}>
+        <div className="display text-2xl uppercase leading-none text-white">{name}</div>
+        <div className="flex gap-2">
+          {Array.from({ length: ROUNDS_TO_WIN }, (_, i) => <div key={i} className={`pip ${i < wins ? 'on' : ''}`} />)}
+        </div>
+      </div>
+      {combo >= 2 && (
+        <motion.div key={combo} initial={{ scale: 1.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
+          className={`display mt-6 text-5xl leading-none text-gold ${flip ? '' : ''}`}>
+          {combo} <span className="text-2xl text-white/80">HITS</span>
+        </motion.div>
+      )}
+    </div>
+  );
+}
+
+const BITS: [number, string][] = [[IN_UP, '↑'], [IN_DOWN, '↓'], [IN_LEFT, '←'], [IN_RIGHT, '→'], [IN_LP, 'LP'], [IN_RP, 'RP'], [IN_LK, 'LK'], [IN_RK, 'RK']];
+
+function InputDisplay({ inputs }: { inputs: [number, number] }) {
+  return (
+    <div className="pointer-events-none absolute inset-x-8 bottom-6 flex justify-between">
+      {inputs.map((m, p) => (
+        <div key={p} className="flex gap-1">
+          {BITS.map(([bit, label]) => (
+            <div key={label} className={`display flex h-8 min-w-8 items-center justify-center px-1 text-sm border ${m & bit ? (p === 0 ? 'border-p1 bg-p1 text-white' : 'border-p2 bg-p2 text-white') : 'border-white/15 text-white/30'}`}>{label}</div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
