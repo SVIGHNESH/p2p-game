@@ -241,8 +241,8 @@ export class ReplayMatch {
 
   start(): void {}
 
-  /** Pause/resume, step one frame (while paused) or set speed (0.25..4). */
-  control(c: { paused?: boolean; step?: boolean; speed?: number }): void {
+  /** Pause/resume, step one frame (while paused), set speed (0.25..4) or seek to an absolute frame. */
+  control(c: { paused?: boolean; step?: boolean; speed?: number; seek?: number }): void {
     this.worker.postMessage({ type: 'playback', ...c } satisfies ToWorker);
   }
 

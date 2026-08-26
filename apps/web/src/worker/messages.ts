@@ -8,8 +8,8 @@ export type ToWorker =
   | { type: 'start-online'; seed: number; chars: [unknown, unknown]; local: 0 | 1; inputDelay: number; characters: [number, number] }
   /** Playback: step a recorded input stream at 60 Hz; no live input is accepted. */
   | { type: 'start-replay'; seed: number; chars: [unknown, unknown]; inputs: number[] }
-  /** Playback controls: pause/resume, advance exactly one frame while paused, or change speed (0.25..4). */
-  | { type: 'playback'; paused?: boolean; step?: boolean; speed?: number }
+  /** Playback controls: pause/resume, advance exactly one frame while paused, change speed (0.25..4), or seek to an absolute frame. */
+  | { type: 'playback'; paused?: boolean; step?: boolean; speed?: number; seek?: number }
   | { type: 'input'; p1: number; p2: number }
   | { type: 'net'; bytes: Uint8Array }
   /** Online: a transferred RTCDataChannel; the worker then sends/receives directly, bypassing the main thread. */

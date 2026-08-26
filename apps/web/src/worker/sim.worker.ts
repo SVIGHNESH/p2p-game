@@ -18,6 +18,36 @@ let playbackAt = 0;
 let playbackPaused = false;
 let playbackSpeed = 1;
 let playbackStep = 0; // single frames requested while paused
+let playbackSeed = 0;
+// Seek support: state snapshots keyed by frame index, taken every SNAP_EVERY frames as playback advances.
+const SNAP_EVERY = 300;
+let snapshots = new Map<number, Int32Array>();
+
+function snapshotIfDue(): void {
+  if (state && playbackAt % SNAP_EVERY === 0 && !snapshots.has(playbackAt)) snapshots.set(playbackAt, state.slice());
+}
+
+/** Jump playback to `target` (clamped) by restepping from the nearest earlier snapshot; posts the resulting frame. */
+function seek(target: number): void {
+  if (!playback || !chars) return;
+  target = Math.max(0, Math.min(playback.length >> 1, Math.floor(target)));
+  let from = 0;
+  for (const f of snapshots.keys()) if (f <= target && f > from) from = f;
+  const snap = snapshots.get(from);
+  state = snap ? snap.slice() : createState(playbackSeed);
+  playbackAt = from;
+  const events: SimEvent[] = [];
+  while (playbackAt < target) {
+    inputs = [playback[playbackAt * 2]!, playback[playbackAt * 2 + 1]!];
+    playbackAt++;
+    events.length = 0;
+    step(state, inputs, chars, (e) => events.push(e));
+    snapshotIfDue();
+  }
+  nextTick = performance.now();
+  playbackStep = 0;
+  postFrame(state, events);
+}
 
 // Online mode
 let session: Session | null = null;
@@ -128,6 +158,7 @@ function loop(): void {
           post({ type: 'replay-end' });
           break;
         }
+        snapshotIfDue();
         inputs = [playback[playbackAt * 2]!, playback[playbackAt * 2 + 1]!];
         playbackAt++;
       }
@@ -152,6 +183,7 @@ function stop(): void {
   session = null;
   localReplay = null;
   playback = null;
+  snapshots = new Map();
   chars = null;
   channel?.close();
   channel = null;
@@ -174,6 +206,7 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       chars = [parseCharacter(m.chars[0]), parseCharacter(m.chars[1])];
       state = createState(m.seed);
       playback = m.inputs;
+      playbackSeed = m.seed;
       playbackAt = 0;
       playbackPaused = false;
       playbackSpeed = 1;
@@ -202,6 +235,7 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       if (m.paused !== undefined) { playbackPaused = m.paused; playbackStep = 0; nextTick = performance.now(); }
       if (m.step && playbackPaused) playbackStep++;
       if (m.speed !== undefined && Number.isFinite(m.speed)) playbackSpeed = Math.min(4, Math.max(0.25, m.speed));
+      if (m.seek !== undefined && Number.isFinite(m.seek)) seek(m.seek);
     } else if (m.type === 'input') {
       if (!playback) inputs = [m.p1, m.p2];
     } else if (m.type === 'net') {

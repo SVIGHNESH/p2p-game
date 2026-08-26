@@ -89,7 +89,9 @@ Browser A  <== WebRTC DataChannel (inputs, ready, hashes) ==>  Browser B
   The Worker runs `start-replay`, stepping the recorded pair per frame at 60 Hz with live input ignored, and posts `replay-end` when the stream is exhausted.
   The Fight screen shows a REPLAY badge with a progress bar and frame counter; Esc stops playback.
   Playback controls: Space pauses/resumes, Right arrow (or `.`) pauses and advances exactly one frame, `[` and `]` step the speed through 0.25x / 0.5x / 1x / 2x / 4x.
-  Controls are sent to the Worker as a `playback` message; while paused the Worker holds its frame clock so resuming never bursts, and speed scales the frame period (the 4-frame catch-up cap still applies).
+  Seeking: Left arrow (or `,`) pauses and steps back one frame, Shift+Left/Right jumps 5 s (300 frames), Home restarts from frame 0; seeking past the end lands on the last frame and playback then ends normally.
+Controls are sent to the Worker as a `playback` message; while paused the Worker holds its frame clock so resuming never bursts, and speed scales the frame period (the 4-frame catch-up cap still applies).
+Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback advances and re-steps from the nearest earlier snapshot (or a fresh state from the seed) to the target frame, posting a single frame when done.
   The badge reads PAUSED while paused and shows the multiplier whenever speed is not 1x.
   Playback ends into a Results screen with no rematch or download; a stream that runs out before match end (mid-match quit or disconnect) shows the winner decided so far with the reason "replay ended early".
   Live rollback state must equal the offline replay of the same inputs (asserted by the harness).

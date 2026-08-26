@@ -11,6 +11,8 @@ import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_T
 interface Props { p1: CharacterId; p2: CharacterId; seed: number; training: boolean; online?: OnlineStart; /** Playback of a recorded stream instead of a live match. */ replay?: Replay; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
 
 const PHASE_MATCH_END = 3;
+/** Shift+Left/Right seek distance during playback (5 s). */
+const SEEK_FRAMES = 300;
 
 export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }: Props) {
   const [stats, setStats] = useState<NetStats | null>(null);
@@ -95,9 +97,19 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
       if (replay && match instanceof ReplayMatch) {
         const pb = playbackRef.current;
         if (e.code === 'Space') { e.preventDefault(); return setPb({ ...pb, paused: !pb.paused }); }
+        const frame = hudRef.current?.frame ?? 0;
+        const total = replay.inputs.length >> 1;
+        if (e.shiftKey && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) {
+          return match.control({ seek: Math.max(0, Math.min(total, frame + (e.code === 'ArrowRight' ? SEEK_FRAMES : -SEEK_FRAMES))) });
+        }
+        if (e.code === 'Home') return match.control({ seek: 0 });
         if (e.code === 'ArrowRight' || e.code === 'Period') {
           if (!pb.paused) setPb({ ...pb, paused: true });
           return match.control({ step: true });
+        }
+        if (e.code === 'ArrowLeft' || e.code === 'Comma') {
+          if (!pb.paused) setPb({ ...pb, paused: true });
+          return match.control({ seek: Math.max(0, frame - 1) });
         }
         if (e.code === 'BracketLeft') return setPb({ ...pb, speed: stepSpeed(pb.speed, -1) });
         if (e.code === 'BracketRight') return setPb({ ...pb, speed: stepSpeed(pb.speed, 1) });
@@ -139,7 +151,7 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
           </div>
         )}
         {error && <div className="absolute inset-x-0 top-1/2 bg-p1/90 p-4 text-center font-mono text-sm">{error}</div>}
-        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60">{replay && <><kbd>Space</kbd> pause <kbd>→</kbd> step <kbd>[</kbd> <kbd>]</kbd> speed </>}<kbd>Esc</kbd> {online ? 'disconnect' : replay ? 'stop' : 'quit'}</div>
+        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60">{replay && <><kbd>Space</kbd> pause <kbd>←</kbd> <kbd>→</kbd> step <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> 5s <kbd>Home</kbd> restart <kbd>[</kbd> <kbd>]</kbd> speed </>}<kbd>Esc</kbd> {online ? 'disconnect' : replay ? 'stop' : 'quit'}</div>
       </div>
     </div>
   );

@@ -28,12 +28,28 @@ test('a replay file plays back with pause and step controls', async ({ page }) =
   await page.keyboard.press('ArrowRight');
   await expect.poll(frameOf).toBe(held + 1);
 
+  // Step back one frame, then seek 5 s forward / back and restart.
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(frameOf).toBe(held);
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(frameOf).toBe(held + 300);
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect.poll(frameOf).toBe(held);
+  await page.keyboard.press('Home');
+  await expect.poll(frameOf).toBe(0);
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect.poll(frameOf).toBe(0);
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(frameOf).toBe(total);
+
   // Speed ladder is reflected on the badge; resume plays on.
+  await page.keyboard.press('Home');
+  await expect.poll(frameOf).toBe(0);
   await page.keyboard.press('BracketRight');
   await expect(badge).toHaveAttribute('data-speed', '2');
   await page.keyboard.press('Space');
   await expect(badge).toHaveAttribute('data-paused', 'false');
-  await expect.poll(frameOf).toBeGreaterThan(held + 30);
+  await expect.poll(frameOf).toBeGreaterThan(30);
 });
 
 test('a malformed replay file is rejected with a readable error', async ({ page }) => {
