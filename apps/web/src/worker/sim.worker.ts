@@ -169,7 +169,11 @@ function loop(): void {
       const events: SimEvent[] = [];
       const frameInputs = training ? training.before(state, inputs) : inputs;
       step(state, frameInputs, chars, (e) => events.push(e));
-      training?.after(state);
+      if (training) {
+        const seq = training.advantageSeq;
+        training.after(state, events);
+        if (training.advantageSeq !== seq) post({ type: 'advantage', frames: training.advantage! });
+      }
       localReplay?.inputs.push(frameInputs[0], frameInputs[1]);
       postFrame(state, events);
       nextTick += playback ? MS_PER_FRAME / playbackSpeed : MS_PER_FRAME;

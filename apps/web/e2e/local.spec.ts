@@ -23,9 +23,17 @@ test('training mode starts and Esc returns to the title', async ({ page }) => {
   await expect(badge).toHaveAttribute('data-dummy', 'crouch');
   await page.keyboard.press('Tab');
   await expect(badge).toHaveAttribute('data-dummy', 'block');
+  await expect(badge).toHaveAttribute('data-advantage', 'none');
   // Pre-round is ~1.5 s; after that the clock would read 96 or lower by now in a real match.
   await page.waitForTimeout(4500);
   await expect(page.getByText(/^99$/)).toBeVisible();
+  // Walk into the blocking dummy and jab: the badge reports the block advantage (Kael's jab is minus on block).
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(2500);
+  await page.keyboard.up('KeyD');
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('KeyU'); await page.waitForTimeout(400); }
+  await expect(badge).toHaveAttribute('data-advantage', /^-\d+$/);
+  await page.screenshot({ path: 'test-results/training-advantage.png' });
   await page.keyboard.press('Escape');
   await expect(page.getByText('Local Versus')).toBeVisible();
 });

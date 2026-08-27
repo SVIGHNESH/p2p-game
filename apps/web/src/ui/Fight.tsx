@@ -29,6 +29,7 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
   const [inputs, setInputs] = useState<[number, number]>([0, 0]);
   const [scale, setScale] = useState(1);
   const [dummy, setDummy] = useState<DummyMode>('stand');
+  const [advantage, setAdvantage] = useState<number | null>(null);
   const dummyRef = useRef<DummyMode>('stand');
   const ended = useRef(false);
   const forfeitRef = useRef<() => void>(() => {});
@@ -85,6 +86,7 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
           // Stream ran out before the match ended (mid-match quit or disconnect): show what was decided.
           if (!ended.current) { ended.current = true; endTimer = setTimeout(() => end(hudRef.current?.matchWinner ?? -1, 'replay ended early'), 1200); }
         },
+        onAdvantage(frames: number) { setAdvantage(frames); },
         onStats(s: NetStats) {
           setStats(s);
           if (ended.current) return;
@@ -187,7 +189,7 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
         <div ref={host} data-testid="arena" data-p1={p1} data-p2={p2} className="absolute inset-0" />
         {hud && <Hud hud={hud} p1={p1} p2={p2} />}
         {training && <InputDisplay inputs={inputs} />}
-        {training && <TrainingBadge dummy={dummy} />}
+        {training && <TrainingBadge dummy={dummy} advantage={advantage} />}
         {online && stats && <NetBadge stats={stats} local={online.local} bridged={bridged} />}
         {replay && hud && <ReplayBadge frame={hud.frame} total={replay.inputs.length >> 1} playback={playback} />}
         {moveList && <MoveListOverlay p1={p1} p2={p2} />}
@@ -281,12 +283,16 @@ function NetBadge({ stats, local, bridged }: { stats: NetStats; local: 0 | 1; br
   );
 }
 
-function TrainingBadge({ dummy }: { dummy: DummyMode }) {
+function TrainingBadge({ dummy, advantage }: { dummy: DummyMode; advantage: number | null }) {
   return (
-    <div data-testid="training-badge" data-dummy={dummy} className="pointer-events-none absolute bottom-3 left-4 flex items-center gap-3 font-mono text-[11px] uppercase tracking-widest">
+    <div data-testid="training-badge" data-dummy={dummy} data-advantage={advantage ?? 'none'} className="pointer-events-none absolute bottom-3 left-4 flex items-center gap-3 font-mono text-[11px] uppercase tracking-widest">
       <span className="text-gold">Training</span>
       <span className="text-mist">dummy</span>
       <span className="text-white">{dummy.replace('-', ' ')}</span>
+      <span className="text-mist">adv</span>
+      <span className={advantage === null ? 'text-mist/60' : advantage > 0 ? 'text-gold' : advantage < 0 ? 'text-p1' : 'text-white'}>
+        {advantage === null ? '--' : advantage > 0 ? `+${advantage}` : String(advantage)}
+      </span>
     </div>
   );
 }

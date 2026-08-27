@@ -41,6 +41,8 @@ export type FromWorker =
   /** Online: bytes to send over the DataChannel. */
   | { type: 'send'; bytes: Uint8Array }
   | { type: 'stats'; stats: NetStats }
+  /** Training: frame advantage of the last hit/block from P1's point of view (positive = P1 recovers first). */
+  | { type: 'advantage'; frames: number }
   /** Online (transferred channel only): the DataChannel closed. */
   | { type: 'closed' }
   | { type: 'replay'; replay: Replay }

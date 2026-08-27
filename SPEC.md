@@ -149,6 +149,9 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
 - Training rules (applied by the Worker around `step()`, never inside the sim): the round clock is pinned to 99 s, both health bars refill once both fighters have been in neutral (idle/walk/crouch, no stun) for 60 consecutive frames, and `Tab` cycles the P2 dummy through stand / crouch / block / crouch block / manual (manual hands P2 back to its own bindings; block holds away from P1 based on the dummy's facing).
   A combo that empties a bar still KOs and resets the round, and Esc quits straight to the title.
   Training records no replay, because state edited outside `step()` would not re-run faithfully.
+  Frame advantage: after every hit or block the Worker's training wrapper counts, from the connecting frame, when each fighter can act again (not attacking, in stun, down, getting up, throwing or KO'd) and reports `defenderFree - attackerFree` from P1's point of view (positive = P1 recovers first, sign flipped when the dummy attacks in manual).
+  A follow-up hit restarts the count so a combo reports the advantage of its last hit; throws are not measured.
+  The HUD training badge shows it as `ADV +N`/`-N` (gold plus, red minus, `--` before the first measurement; `data-advantage` carries the number or `none`).
 
 ## 5. Client
 
@@ -232,7 +235,7 @@ Screens:
    v1 has no separate screen: the Title shows a stage card next to the fighter cards (`data-testid=stage-pick`, `data-stage`), a click cycles it and the index persists in `gamep2p.stage.v1`.
    Local and Training use that pick; online the P1 (room creator) pick rides in `SELECT.stage` and P2 adopts it; replays store the index in `stage` and playback clamps out-of-range values to 0.
    The arena host exposes `data-stage` (stage id) for tests; the sim never reads the stage.
-6. **Fight** - Pixi canvas + React HUD (health, round pips, timer, combo counter, input display in training).
+6. **Fight** - Pixi canvas + React HUD (health, round pips, timer, combo counter, input display and frame advantage in training).
    Move list: `F2` toggles a command-list overlay for both fighters in every fight mode (local, training, online, replay); `Esc` closes it first, so a stray Esc with the list open never quits or forfeits.
    Rows come from the sim's character JSON through `src/ui/moveList.ts` (name, arrow notation such as `↓↘→ + LP`, damage, startup, hit level, tags for launcher / knockdown / projectile / `< 25% HP`) plus the universal throw, so the list can never drift from the frame data; specials are gold, the super is red.
    Test hooks: `data-testid=move-list`, `move-list-p1` / `move-list-p2`, and each row carries `data-kind` (normal / special / super / throw).

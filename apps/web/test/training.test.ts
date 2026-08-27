@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createState, step, IN_DOWN, IN_LEFT, IN_LP, IN_RIGHT, MAX_HP, ROUND_FRAMES, P1_BASE, P2_BASE, P_HP, P_STATE, S_TIMER, S_PHASE, parseCharacter, type Chars } from '@gamep2p/sim';
+import { createState, step, IN_DOWN, IN_LEFT, IN_LP, IN_RIGHT, MAX_HP, ROUND_FRAMES, P1_BASE, P2_BASE, P_HP, P_STATE, S_TIMER, S_PHASE, parseCharacter, type Chars, type SimEvent } from '@gamep2p/sim';
 import { REFILL_AFTER, Training } from '../src/worker/training.js';
 import { CHARACTERS } from '../src/match.js';
 
@@ -66,5 +66,42 @@ describe('training rules', () => {
     }
     expect(hit).toBe(-1);
     expect(blocked).toBe(true);
+  });
+});
+
+describe('training frame advantage', () => {
+  /** Walk P1 into range, then tap LP until it connects; returns the events of the connecting frame's measurement. */
+  function landJab(t: Training, s: Int32Array): void {
+    for (let i = 0; i < 500; i++) { step(s, t.before(s, [IN_RIGHT, 0]), chars, () => {}); t.after(s, []); }
+    for (let i = 0; i < 120 && t.advantageSeq === 0; i++) {
+      const ev: SimEvent[] = [];
+      step(s, t.before(s, [i % 2 ? IN_LP : 0, 0]), chars, (e) => ev.push(e));
+      t.after(s, ev);
+      // Keep stepping without input until both sides are free again.
+      for (let j = 0; j < 90 && ev.length && t.advantageSeq === 0; j++) { const e2: SimEvent[] = []; step(s, t.before(s, [0, 0]), chars, (e) => e2.push(e)); t.after(s, e2); }
+    }
+  }
+
+  it('measures hit advantage as hitstun minus the attacker\'s remaining recovery', () => {
+    const t = new Training();
+    const s = createState(1);
+    expect(t.advantage).toBeNull();
+    landJab(t, s);
+    expect(t.advantageSeq).toBe(1);
+    const jab = chars[0].moves.find((m) => m.hitstun > 0 && m.startup <= 5)!;
+    // The jab connects on its first active frame: the attacker still owes active-1 + recovery frames, the defender hitstun.
+    expect(t.advantage).toBe(jab.hitstun - (jab.active - 1 + jab.recovery));
+  });
+
+  it('reports block advantage from P1\'s point of view and is lower than on hit', () => {
+    const hit = new Training();
+    const sh = createState(1);
+    landJab(hit, sh);
+    const t = new Training();
+    t.dummy = 'block';
+    const s = createState(1);
+    landJab(t, s);
+    expect(t.advantageSeq).toBe(1);
+    expect(t.advantage!).toBeLessThanOrEqual(hit.advantage!);
   });
 });

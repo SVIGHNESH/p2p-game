@@ -44,6 +44,8 @@ export function hudFrom(s: Int32Array): HudState {
 export interface MatchHandlers {
   onFrame(state: Int32Array, events: SimEvent[]): void;
   onError(message: string): void;
+  /** Training only: a hit/block was measured (see Training.advantage). */
+  onAdvantage?(frames: number): void;
 }
 
 /**
@@ -68,6 +70,7 @@ export class LocalMatch {
       if (m.type === 'frame') h.onFrame(m.state, m.events);
       else if (m.type === 'replay') this.replayWaiters.splice(0).forEach((w) => w({ ...m.replay, stage: this.stage }));
       else if (m.type === 'error') h.onError(m.message);
+      else if (m.type === 'advantage') h.onAdvantage?.(m.frames);
     };
     this.post({ type: 'start', seed, chars: [CHARACTERS[p1], CHARACTERS[p2]], characters: [CHARACTER_IDS.indexOf(p1), CHARACTER_IDS.indexOf(p2)], training });
   }
