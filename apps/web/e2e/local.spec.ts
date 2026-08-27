@@ -401,3 +401,35 @@ test('background music follows the screen and the settings volume mutes it', asy
   await expect(vol).toHaveText('1');
   await expect(html).toHaveAttribute('data-music', 'menu');
 });
+
+test('settings are fully navigable from the keyboard', async ({ page }) => {
+  await openTitle(page);
+  await chooseMenu(page, MENU.settings);
+  const hint = page.getByTestId('settings-hint');
+  await expect(hint).toHaveAttribute('data-cursor', '0');
+  // Right moves into the P2 column, Enter starts a rebind and the next key is captured there.
+  await page.keyboard.press('ArrowRight');
+  await expect(hint).toHaveAttribute('data-col', '1');
+  await page.keyboard.press('Enter');
+  await expect(hint).toContainText('Press a key for P2 up');
+  await page.keyboard.press('KeyT');
+  await expect(hint).not.toContainText('Press a key');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('gamep2p.bindings.v1')!)[1].up)).toBe('KeyT');
+  // Down to the sfx volume row (8 bindings, then online delay), then left to lower it.
+  for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowDown');
+  await expect(hint).toHaveAttribute('data-cursor', '9');
+  const vol = page.getByTestId('sfx-volume');
+  const before = Number(await vol.textContent());
+  await page.keyboard.press('ArrowLeft');
+  await expect(vol).toHaveText(String(before - 1));
+  // The hitbox row toggles on any horizontal press.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(hint).toHaveAttribute('data-cursor', '11');
+  const boxes = page.getByTestId('show-hitboxes');
+  await expect(boxes).toHaveText('OFF');
+  await page.keyboard.press('ArrowRight');
+  await expect(boxes).toHaveText('ON');
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Local Versus')).toBeVisible();
+});

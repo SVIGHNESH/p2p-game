@@ -267,6 +267,9 @@ Screens:
    Test hooks: `data-testid=pause-menu` / `pause-resume` / `pause-quit`, and the arena host's `data-frame` (the sim's own frame counter) which must not move while paused.
 7. **Results** - winner / Desync state, rematch vote (both accept; status line shows the peer's vote), download replay (local and online), back to title.
 8. **Settings** - controls, input delay, audio, music, show hitboxes, resolution scale.
+   Settings is keyboard- and gamepad-navigable like every other screen: `apps/web/src/ui/settingsNav.ts` is the pure cursor model - one flat row list (the eight rebindable actions, then the five option rows), wrapping vertical movement, and `settingsEdit` mapping a navigation press to the edit it performs.
+   W/S or up/down move the cursor and scroll the focused row into view; on a binding row A/D switch player column and Enter starts the rebind (the next key is captured, Esc cancels); on an option row A/D adjust the value, Enter raises it and the hitbox switch toggles on any of them.
+   Only those keys are intercepted, so a rebind can still capture any other key, and the mouse controls (click a key cell, the +/- steppers) are unchanged.
    Show hitboxes (`gamep2p.showHitboxes.v1`, default off) draws hurt/hit/push boxes in local, online and replay fights; training always draws them.
    `F1` toggles the overlay during any fight and, outside training, saves the new value.
    Resolution scale (`gamep2p.renderScale.v1`, default `0` = auto) sets the Pixi renderer resolution for the 1280x720 logical view: auto follows `devicePixelRatio` capped at 2, otherwise one of 50 / 75 / 100 / 150 / 200 %.

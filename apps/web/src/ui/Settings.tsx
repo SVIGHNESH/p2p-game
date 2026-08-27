@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { INPUT_DELAY_MAX, INPUT_DELAY_MIN, MUSIC_VOLUME_MAX, MUSIC_VOLUME_MIN, RENDER_SCALES, SFX_VOLUME_MAX, SFX_VOLUME_MIN, loadInputDelay, loadMusicVolume, loadRenderScale, loadSfxVolume, loadShowHitboxes, renderScaleLabel, saveInputDelay, saveMusicVolume, saveRenderScale, saveSfxVolume, saveShowHitboxes, type RenderScale } from '../prefs.js';
 import { playUi, setUiVolumeStep } from '../audio/ui.js';
 import { playScreenMusic, setMusicVolumeStep } from '../audio/music.js';
 import { ACTIONS, keyLabel, loadBindings, saveBindings, type Action, type Bindings } from '../input/bindings.js';
+import { NAV, pollPads } from '../input/padNav.js';
+import { SETTINGS_ROWS, moveColumn, moveRow, navForKey, settingsEdit, type NavKey, type OptionId } from './settingsNav.js';
 
 /** Controls remapping: click a key cell, press the new key. Saved to localStorage. */
 export function Settings({ back }: { back: () => void }) {
@@ -34,10 +36,32 @@ export function Settings({ back }: { back: () => void }) {
     playUi('toggle');
   };
 
+  // Keyboard/gamepad cursor over the flat row list (SETTINGS_ROWS); the mouse still works.
+  const [cursor, setCursor] = useState(0);
+  const [col, setCol] = useState<0 | 1>(0);
+  const bump: Record<OptionId, (d: -1 | 1) => void> = {
+    delay: bumpDelay, sfx: bumpVolume, music: bumpMusic, scale: bumpScale, hitboxes: () => toggleBoxes(),
+  };
+  // The handlers close over the current values, so keep the latest ones for the pad poller.
+  const latest = useRef({ cursor, col, listening, bump, toggleBoxes, back });
+  latest.current = { cursor, col, listening, bump, toggleBoxes, back };
+
   useEffect(() => {
+    const nav = (n: NavKey) => {
+      const cur = latest.current;
+      if (cur.listening) { if (n === 'back') setListening(null); return; }
+      const row = SETTINGS_ROWS[cur.cursor]!;
+      const edit = settingsEdit(row, n);
+      if (edit.kind === 'move') { playUi('move'); setCursor((i) => moveRow(i, edit.dir)); }
+      else if (edit.kind === 'column') { playUi('move'); setCol((c) => moveColumn(c, edit.dir)); }
+      else if (edit.kind === 'rebind') { playUi('confirm'); setListening({ p: cur.col, a: edit.action }); }
+      else if (edit.kind === 'toggle') cur.toggleBoxes();
+      else if (edit.kind === 'bump') cur.bump[edit.id](edit.delta);
+      else { playUi('back'); cur.back(); }
+    };
     const onKey = (e: KeyboardEvent) => {
-      e.preventDefault();
       if (listening) {
+        e.preventDefault();
         if (e.code !== 'Escape') {
           const next: [Bindings, Bindings] = [{ ...b[0] }, { ...b[1] }];
           next[listening.p][listening.a] = e.code;
@@ -45,29 +69,51 @@ export function Settings({ back }: { back: () => void }) {
           saveBindings(next);
         }
         setListening(null);
-      } else if (e.code === 'Escape') { playUi('back'); back(); }
+        return;
+      }
+      const n = navForKey(e.code);
+      if (!n) return;
+      e.preventDefault();
+      nav(n);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const stop = pollPads((pads) => {
+      const pressed = pads.reduce((a, p) => a | p, 0);
+      if (pressed & NAV.up) nav('up');
+      if (pressed & NAV.down) nav('down');
+      if (pressed & NAV.left) nav('left');
+      if (pressed & NAV.right) nav('right');
+      if (pressed & NAV.ok) nav('ok');
+      if (pressed & NAV.back) nav('back');
+    });
+    return () => { window.removeEventListener('keydown', onKey); stop(); };
   }, [listening, b, back]);
+
+  /** Index of an option row in SETTINGS_ROWS, for the focus ring. */
+  const rowOf = (id: OptionId) => SETTINGS_ROWS.findIndex((r) => r.kind === 'option' && r.id === id);
+  const focus = (on: boolean) => (on ? ' settings-focus' : '');
+  // The screen is taller than the viewport, so keep the focused row on screen when the cursor moves.
+  useEffect(() => {
+    document.querySelector(`[data-row="${cursor}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [cursor]);
 
   return (
     <div className="title-bg relative h-full w-full overflow-y-auto px-[8vw] py-[5vh]">
       <div className="scanlines absolute inset-0 opacity-70" />
       <div className="relative z-10">
         <div className="display text-7xl leading-none">Controls</div>
-        <div className="mt-2 text-xs uppercase tracking-[0.3em] text-mist">{listening ? `Press a key for P${listening.p + 1} ${listening.a}` : 'Click a key to rebind · Esc to go back'}</div>
+        <div className="mt-2 text-xs uppercase tracking-[0.3em] text-mist" data-testid="settings-hint" data-cursor={cursor} data-col={col}>{listening ? `Press a key for P${listening.p + 1} ${listening.a}` : 'W/S or arrows move · A/D switch player or change a value · Enter edits · Esc to go back'}</div>
         <div className="mt-6 grid grid-cols-2 gap-16">
           {([0, 1] as const).map((p) => (
             <div key={p}>
               <div className={`display text-3xl ${p === 0 ? 'text-p1' : 'text-p2'}`}>Player {p + 1}</div>
               <table className="mt-3 w-full text-sm">
                 <tbody>
-                  {ACTIONS.map((a) => (
-                    <tr key={a} className="border-t border-white/10">
+                  {ACTIONS.map((a, i) => (
+                    <tr key={a} {...(p === 0 ? { 'data-row': i } : {})} className={`border-t border-white/10${focus(cursor === i && col === p)}`}>
                       <td className="py-1.5 uppercase tracking-widest text-mist">{a}</td>
                       <td className="py-1.5 text-right">
-                        <button onClick={() => setListening({ p, a })} className={`cursor-pointer ${listening?.p === p && listening.a === a ? 'animate-pulse' : ''}`}>
+                        <button onClick={() => { setCursor(i); setCol(p); setListening({ p, a }); }} className={`cursor-pointer ${listening?.p === p && listening.a === a ? 'animate-pulse' : ''}`}>
                           <kbd className={listening?.p === p && listening.a === a ? 'border-gold text-gold' : ''}>{keyLabel(b[p][a])}</kbd>
                         </button>
                       </td>
@@ -78,7 +124,7 @@ export function Settings({ back }: { back: () => void }) {
             </div>
           ))}
         </div>
-        <div className="mt-6 flex items-center gap-8 border-t border-white/10 pt-5">
+        <div className={`mt-6 flex items-center gap-8 border-t border-white/10 pt-5${focus(cursor === rowOf('delay'))}`} data-row={rowOf('delay')}>
           <div>
             <div className="display text-3xl text-gold">Online</div>
             <div className="text-xs uppercase tracking-[0.3em] text-mist">Input delay · frames of lag traded for fewer rollbacks · host's value is used</div>
@@ -89,7 +135,7 @@ export function Settings({ back }: { back: () => void }) {
             <button aria-label="Increase input delay" onClick={() => bumpDelay(1)} disabled={delay >= INPUT_DELAY_MAX} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>+</kbd></button>
           </div>
         </div>
-        <div className="mt-4 flex items-center gap-8 border-t border-white/10 pt-5">
+        <div className={`mt-4 flex items-center gap-8 border-t border-white/10 pt-5${focus(cursor === rowOf('sfx'))}`} data-row={rowOf('sfx')}>
           <div>
             <div className="display text-3xl text-gold">Audio</div>
             <div className="text-xs uppercase tracking-[0.3em] text-mist">Sound effects volume · 0 mutes · menus update now, fights on the next match</div>
@@ -100,7 +146,7 @@ export function Settings({ back }: { back: () => void }) {
             <button aria-label="Increase volume" onClick={() => bumpVolume(1)} disabled={volume >= SFX_VOLUME_MAX} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>+</kbd></button>
           </div>
         </div>
-        <div className="mt-4 flex items-center gap-8 border-t border-white/10 pt-5">
+        <div className={`mt-4 flex items-center gap-8 border-t border-white/10 pt-5${focus(cursor === rowOf('music'))}`} data-row={rowOf('music')}>
           <div>
             <div className="display text-3xl text-gold">Music</div>
             <div className="text-xs uppercase tracking-[0.3em] text-mist">Background music volume · 0 mutes · applies immediately</div>
@@ -111,7 +157,7 @@ export function Settings({ back }: { back: () => void }) {
             <button aria-label="Increase music volume" onClick={() => bumpMusic(1)} disabled={musicVol >= MUSIC_VOLUME_MAX} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>+</kbd></button>
           </div>
         </div>
-        <div className="mt-4 flex items-center gap-8 border-t border-white/10 pt-5">
+        <div className={`mt-4 flex items-center gap-8 border-t border-white/10 pt-5${focus(cursor === rowOf('hitboxes'))}`} data-row={rowOf('hitboxes')}>
           <div>
             <div className="display text-3xl text-gold">Display</div>
             <div className="text-xs uppercase tracking-[0.3em] text-mist">Show hitboxes in every mode · F1 toggles during a fight · training always shows them</div>
@@ -120,7 +166,7 @@ export function Settings({ back }: { back: () => void }) {
             <kbd className={boxes ? 'border-gold text-gold' : ''}>{boxes ? 'ON' : 'OFF'}</kbd>
           </button>
         </div>
-        <div className="mt-4 flex items-center gap-8 border-t border-white/10 pt-5">
+        <div className={`mt-4 flex items-center gap-8 border-t border-white/10 pt-5${focus(cursor === rowOf('scale'))}`} data-row={rowOf('scale')}>
           <div>
             <div className="display text-3xl text-gold">Resolution</div>
             <div className="text-xs uppercase tracking-[0.3em] text-mist">Render scale of the 1280x720 arena · lower it on weak GPUs · Auto follows the display's pixel ratio · applies to the next fight</div>
