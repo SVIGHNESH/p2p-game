@@ -6,6 +6,7 @@ import {
 import { clampStage, STAGES, stageRng, type StageDef } from './stages.js';
 import { buildFor, poseFor, poseInputFromState, type Build, type Pt } from './pose.js';
 import { alphaFor, lerpPos, SNAP_DIST } from './interp.js';
+import { carryOver } from './pacer.js';
 import { approach, cameraTarget, MIN_ZOOM } from './camera.js';
 import { shakeAdd, shakeInit, shakeStep } from './shake.js';
 import { clampDelta, stepBannerScale, stepFlash, stepSparks, type Spark } from './fx.js';
@@ -202,9 +203,11 @@ export class Arena {
     for (let p = 0 as 0 | 1; p < 2; p = (p + 1) as 0 | 1) this.drawFighter(s, p);
     if (!this.seenFrame) { this.prevPos = [{ ...this.curPos[0] }, { ...this.curPos[1] }]; this.prevCam = this.camX; this.prevZoom = this.camZoom; this.prevProj = this.curProj; }
     this.seenFrame = true;
-    this.simElapsed = 0;
-    // Draw at the older snapshot; the ticker walks forward from here to the new one.
-    this.interpolate(0);
+    // Keep any overshoot from the interval just finished so jittered `frame` messages do not
+    // freeze or jump the interpolation (see pacer.ts).
+    this.simElapsed = carryOver(this.simElapsed);
+    // Draw from where the previous interval actually left off; the ticker walks on to the new snapshot.
+    this.interpolate(alphaFor(this.simElapsed));
     this.punch = s[S_HITSTOP]! > 0 ? 1.004 : 1;
     // Phase transitions drive the intro banner; the sim's round_start fires at pre-round start.
     const phase = s[S_PHASE]!;

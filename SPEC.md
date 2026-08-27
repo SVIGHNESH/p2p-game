@@ -263,8 +263,13 @@ Screens:
    The arena host exposes `data-sfx` (enabled) and `data-sfx-played` (count) for tests.
 
 Rendering: 1280x720 logical, scaled to fit, 60 fps.
-The sim advances at a fixed 60 Hz in the Worker while the display ticks at the monitor's rate, so the renderer interpolates between the last two snapshots (`src/render/interp.ts`): each ticker frame places the fighters, their boxes, the projectiles and the parallax camera `elapsed / 16.67 ms` of the way from the previous sim frame to the current one, clamped to 1 when the sim stalls.
+The sim advances at a fixed 60 Hz in the Worker while the display ticks at the monitor's rate, so the renderer interpolates between the last two snapshots (`src/render/interp.ts`): each ticker frame places the fighters, their boxes, the projectiles and the parallax camera `elapsed / 16.67 ms` of the way from the previous sim frame to the current one.
 Two snapshots more than `SNAP_DIST` (90 px) apart are a teleport (round reset, throw warp) and snap instead of smearing.
+
+Frame pacing (`src/render/pacer.ts`): Worker `frame` messages do not land on exact 16.67 ms boundaries, so resetting that elapsed counter to 0 on arrival would put the transport's jitter straight on screen - a late snapshot freezes the drawn motion until it arrives, an early one skips the drawn position forward to it.
+The counter instead carries the signed error into the next interval (`carryOver`), and `alphaFor` honours `ALPHA_SLACK` (a quarter frame, ~4 ms) of extrapolation either side of the segment, so a late snapshot is run slightly ahead of and an early one slightly behind the drawn segment.
+Drawn distance per millisecond is then constant through the jitter; at fighter walk speed the slack is worth about a pixel of overshoot.
+An error larger than the slack is a stall rather than jitter (tab resume, rollback catch-up burst, long GC pause) and restarts the clock at 0 instead of smearing a backlog, and `alphaFor` clamps at the slack so a stopped sim holds rather than running away.
 Camera (`src/render/camera.ts`): the world container pans to the midpoint of the fighters and pushes in when they close the gap - `zoomFor` fits the separation plus `CAM_PAD` (270 px) of room outside each fighter into the view, clamped to `1..1.25`, and `clampCamX` keeps the visible slice inside the stage so the camera can never show past a corner.
 The pan eases at 0.15 per sim frame and the zoom at 0.06 (slower, so trading pokes does not pump the view); a `round_start` event snaps the camera to its new framing instead of sliding to it, and the interpolated camera is applied by pivoting the world on the camera point at the floor line, so the ground stays put while the view moves.
 Parallax layers are pushed back by `1 - depth` of the camera offset, so each layer still travels only `depth` of the way once the world's own pan is counted; hitstop's momentary 1.004 push-in and screen shake multiply/offset the same camera transform.

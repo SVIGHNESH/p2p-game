@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alphaFor, lerpPos, SIM_MS, SNAP_DIST } from '../src/render/interp.js';
+import { alphaFor, ALPHA_SLACK, lerpPos, SIM_MS, SNAP_DIST } from '../src/render/interp.js';
 
 describe('alphaFor', () => {
   it('is 0 at a fresh sim frame and 1 after a full frame', () => {
@@ -11,9 +11,14 @@ describe('alphaFor', () => {
     expect(alphaFor(SIM_MS / 2)).toBeCloseTo(0.5, 6);
   });
 
-  it('clamps when the sim stalls or the clock goes backwards', () => {
-    expect(alphaFor(SIM_MS * 4)).toBe(1);
-    expect(alphaFor(-5)).toBe(0);
+  it('allows a slack frame either side for jittered snapshot arrivals', () => {
+    expect(alphaFor(SIM_MS * (1 + ALPHA_SLACK / 2))).toBeCloseTo(1 + ALPHA_SLACK / 2, 6);
+    expect(alphaFor(-SIM_MS * (ALPHA_SLACK / 2))).toBeCloseTo(-ALPHA_SLACK / 2, 6);
+  });
+
+  it('clamps at the slack when the sim stalls or the clock goes backwards', () => {
+    expect(alphaFor(SIM_MS * 4)).toBe(1 + ALPHA_SLACK);
+    expect(alphaFor(-SIM_MS * 4)).toBe(-ALPHA_SLACK);
     expect(alphaFor(NaN)).toBe(0);
   });
 });

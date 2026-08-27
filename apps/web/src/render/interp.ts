@@ -19,10 +19,26 @@ export const SIM_MS = 1000 / 60;
  */
 export const SNAP_DIST = 90;
 
-/** Fraction of the way from the previous snapshot to the current one, clamped to [0, 1]. */
+/**
+ * How far past a snapshot (in fractions of a sim frame) the renderer may extrapolate before it
+ * gives up and holds. `frame` messages jitter by a millisecond or two either side of the ideal
+ * cadence; without a little slack the drawn motion freezes whenever one lands late and jumps
+ * whenever one lands early. A quarter frame of slack is ~4 ms and at most ~1 px of overshoot at
+ * fighter walk speed, which is far below the stutter it removes.
+ */
+export const ALPHA_SLACK = 0.25;
+
+/**
+ * Fraction of the way from the previous snapshot to the current one, clamped to
+ * [-ALPHA_SLACK, 1 + ALPHA_SLACK]. Values outside [0, 1] extrapolate along the same segment (see
+ * pacer.ts): a negative alpha is still finishing the segment before last, an alpha above 1 is
+ * running slightly ahead of a snapshot that has not arrived yet.
+ */
 export function alphaFor(elapsedMs: number): number {
-  if (!(elapsedMs > 0)) return 0;
-  return elapsedMs < SIM_MS ? elapsedMs / SIM_MS : 1;
+  if (!Number.isFinite(elapsedMs)) return 0;
+  const a = elapsedMs / SIM_MS;
+  if (a < -ALPHA_SLACK) return -ALPHA_SLACK;
+  return a > 1 + ALPHA_SLACK ? 1 + ALPHA_SLACK : a;
 }
 
 /**
