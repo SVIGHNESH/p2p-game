@@ -29,3 +29,20 @@ test('training mode starts and Esc returns to the title', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(page.getByText('Local Versus')).toBeVisible();
 });
+
+test('render scale setting applies to the next fight', async ({ page }) => {
+  await openTitle(page);
+  await chooseMenu(page, MENU.settings);
+  const scale = page.getByTestId('render-scale');
+  await expect(scale).toHaveText('AUTO');
+  await page.getByLabel('Increase render scale').click();
+  await expect(scale).toHaveText('50%');
+  expect(await page.evaluate(() => localStorage.getItem('gamep2p.renderScale.v1'))).toBe('0.5');
+  await page.keyboard.press('Escape');
+  await openTitle(page);
+  await chooseMenu(page, MENU.local);
+  await expectFightStarted(page);
+  await expect(page.getByTestId('arena')).toHaveAttribute('data-resolution', '0.5');
+  const canvas = page.locator('[data-testid="arena"] canvas');
+  expect(await canvas.evaluate((c) => (c as HTMLCanvasElement).width)).toBe(640);
+});

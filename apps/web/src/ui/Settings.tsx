@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { INPUT_DELAY_MAX, INPUT_DELAY_MIN, loadInputDelay, loadShowHitboxes, saveInputDelay, saveShowHitboxes } from '../prefs.js';
+import { INPUT_DELAY_MAX, INPUT_DELAY_MIN, RENDER_SCALES, loadInputDelay, loadRenderScale, loadShowHitboxes, renderScaleLabel, saveInputDelay, saveRenderScale, saveShowHitboxes, type RenderScale } from '../prefs.js';
 import { ACTIONS, keyLabel, loadBindings, saveBindings, type Action, type Bindings } from '../input/bindings.js';
 
 /** Controls remapping: click a key cell, press the new key. Saved to localStorage. */
@@ -10,6 +10,9 @@ export function Settings({ back }: { back: () => void }) {
   const bumpDelay = (d: number) => setDelay(saveInputDelay(delay + d));
   const [boxes, setBoxes] = useState<boolean>(loadShowHitboxes);
   const toggleBoxes = () => setBoxes(saveShowHitboxes(!boxes));
+  const [scale, setScale] = useState<RenderScale>(loadRenderScale);
+  const scaleIdx = RENDER_SCALES.indexOf(scale);
+  const bumpScale = (d: number) => setScale(saveRenderScale(RENDER_SCALES[scaleIdx + d] ?? scale));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -74,6 +77,17 @@ export function Settings({ back }: { back: () => void }) {
           <button aria-label="Toggle hitboxes" aria-pressed={boxes} data-testid="show-hitboxes" onClick={toggleBoxes} className="ml-auto cursor-pointer">
             <kbd className={boxes ? 'border-gold text-gold' : ''}>{boxes ? 'ON' : 'OFF'}</kbd>
           </button>
+        </div>
+        <div className="mt-4 flex items-center gap-8 border-t border-white/10 pt-5">
+          <div>
+            <div className="display text-3xl text-gold">Resolution</div>
+            <div className="text-xs uppercase tracking-[0.3em] text-mist">Render scale of the 1280x720 arena · lower it on weak GPUs · Auto follows the display's pixel ratio · applies to the next fight</div>
+          </div>
+          <div className="ml-auto flex items-center gap-3">
+            <button aria-label="Decrease render scale" onClick={() => bumpScale(-1)} disabled={scaleIdx <= 0} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>-</kbd></button>
+            <div className="display w-24 text-center text-4xl tabular-nums" data-testid="render-scale" data-scale={scale}>{renderScaleLabel(scale)}</div>
+            <button aria-label="Increase render scale" onClick={() => bumpScale(1)} disabled={scaleIdx >= RENDER_SCALES.length - 1} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>+</kbd></button>
+          </div>
         </div>
       </div>
     </div>

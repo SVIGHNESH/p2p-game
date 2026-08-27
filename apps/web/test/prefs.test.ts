@@ -34,3 +34,20 @@ describe('show hitboxes pref', () => {
     expect(loadShowHitboxes(s)).toBe(false);
   });
 });
+
+describe('render scale pref', () => {
+  it('defaults to auto, rejects unknown values and resolves to a renderer resolution', async () => {
+    const { clampRenderScale, loadRenderScale, saveRenderScale, resolveRenderScale, renderScaleLabel } = await import('../src/prefs.js');
+    const s = mem();
+    expect(loadRenderScale(s)).toBe(0);
+    expect(clampRenderScale('0.6')).toBe(0);
+    expect(clampRenderScale('abc')).toBe(0);
+    expect(saveRenderScale(0.75, s)).toBe(0.75);
+    expect(loadRenderScale(s)).toBe(0.75);
+    expect(resolveRenderScale(0, 3)).toBe(2);
+    expect(resolveRenderScale(0, 1.25)).toBe(1.25);
+    expect(resolveRenderScale(0.5, 3)).toBe(0.5);
+    expect(renderScaleLabel(0)).toBe('AUTO');
+    expect(renderScaleLabel(1.5)).toBe('150%');
+  });
+});

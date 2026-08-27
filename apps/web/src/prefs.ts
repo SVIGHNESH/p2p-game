@@ -33,3 +33,33 @@ export function saveShowHitboxes(v: boolean, storage: Pick<Storage, 'setItem'> =
   storage.setItem(SHOW_HITBOXES_KEY, v ? '1' : '0');
   return v;
 }
+
+const RENDER_SCALE_KEY = 'gamep2p.renderScale.v1';
+/** Canvas backing-store scale relative to the 1280x720 logical view. 0 means "auto" (device pixel ratio, capped at 2). */
+export const RENDER_SCALES = [0, 0.5, 0.75, 1, 1.5, 2] as const;
+export type RenderScale = (typeof RENDER_SCALES)[number];
+
+export function clampRenderScale(v: unknown): RenderScale {
+  const n = Number(v);
+  return (RENDER_SCALES as readonly number[]).includes(n) ? (n as RenderScale) : 0;
+}
+
+export function loadRenderScale(storage: Pick<Storage, 'getItem'> = localStorage): RenderScale {
+  const raw = storage.getItem(RENDER_SCALE_KEY);
+  return raw === null ? 0 : clampRenderScale(raw);
+}
+
+export function saveRenderScale(v: number, storage: Pick<Storage, 'setItem'> = localStorage): RenderScale {
+  const s = clampRenderScale(v);
+  storage.setItem(RENDER_SCALE_KEY, String(s));
+  return s;
+}
+
+/** Resolve a stored scale to the Pixi renderer resolution. */
+export function resolveRenderScale(scale: RenderScale, dpr: number = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1): number {
+  return scale === 0 ? Math.min(2, dpr) : scale;
+}
+
+export function renderScaleLabel(scale: RenderScale): string {
+  return scale === 0 ? 'AUTO' : `${Math.round(scale * 100)}%`;
+}

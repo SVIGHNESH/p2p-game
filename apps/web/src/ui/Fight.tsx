@@ -6,7 +6,7 @@ import type { OnlineStart } from './Lobby.js';
 import { DUMMY_MODES, type DummyMode, type NetStats } from '../worker/messages.js';
 import type { Replay } from '@gamep2p/netcode';
 import { stepSpeed } from '../replay.js';
-import { loadShowHitboxes, saveShowHitboxes } from '../prefs.js';
+import { loadRenderScale, loadShowHitboxes, resolveRenderScale, saveShowHitboxes } from '../prefs.js';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
 
 interface Props { p1: CharacterId; p2: CharacterId; seed: number; training: boolean; online?: OnlineStart; /** Playback of a recorded stream instead of a live match. */ replay?: Replay; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
@@ -37,10 +37,12 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
     const arena = new Arena();
     arena.showBoxes = training || loadShowHitboxes();
     el.dataset['boxes'] = String(arena.showBoxes);
+    const resolution = resolveRenderScale(loadRenderScale());
+    el.dataset['resolution'] = String(resolution);
     let match: LocalMatch | OnlineMatch | ReplayMatch | null = null;
     let alive = true;
     let endTimer: ReturnType<typeof setTimeout> | null = null;
-    arena.init(el).then(() => {
+    arena.init(el, resolution).then(() => {
       if (!alive) { arena.destroy(); return; }
       // Grab the replay before the worker is terminated on unmount; never block the exit on it.
       const end = (winner: number, reason?: string) => {

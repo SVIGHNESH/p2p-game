@@ -41,8 +41,8 @@ export class Arena {
     this.banner.visible = false;
   }
 
-  async init(host: HTMLElement): Promise<void> {
-    await this.app.init({ width: VIEW_W, height: VIEW_H, background: 0x0b0d12, antialias: true, resolution: Math.min(2, window.devicePixelRatio || 1), autoDensity: true });
+  async init(host: HTMLElement, resolution: number = Math.min(2, window.devicePixelRatio || 1)): Promise<void> {
+    await this.app.init({ width: VIEW_W, height: VIEW_H, background: 0x0b0d12, antialias: true, resolution, autoDensity: true });
     host.appendChild(this.app.canvas);
     this.drawBackground();
     this.world.addChild(this.bg, this.floor, this.projectiles, this.fighters[0]!, this.fighters[1]!, this.boxes, this.fx);
