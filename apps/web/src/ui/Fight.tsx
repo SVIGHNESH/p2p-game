@@ -10,6 +10,7 @@ import { loadRenderScale, loadSfxVolume, loadShowHitboxes, resolveRenderScale, s
 import { Sfx } from '../audio/sfx.js';
 import { moveRows, type MoveRow } from './moveList.js';
 import { CHARACTERS } from '../match.js';
+import { ghostInit, ghostStep, type GhostState } from './ghostHp.js';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
 
 interface Props { p1: CharacterId; p2: CharacterId; seed: number; /** Cosmetic stage index (see render/stages.ts). */ stage: number; training: boolean; online?: OnlineStart; /** Playback of a recorded stream instead of a live match. */ replay?: Replay; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
@@ -34,6 +35,8 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
   const ended = useRef(false);
   const forfeitRef = useRef<() => void>(() => {});
   const hudRef = useRef<HudState | null>(null);
+  /** Lagging chip-damage bar values, advanced at frame time (see ghostHp.ts). */
+  const ghost = useRef<[GhostState, GhostState]>([ghostInit(1), ghostInit(1)]);
   const [playback, setPlayback] = useState<PlaybackState>({ paused: false, speed: 1 });
   const playbackRef = useRef<PlaybackState>(playback);
   const moveListRef = useRef(false);
@@ -68,6 +71,8 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
           sfx.play(events);
           el.dataset['sfxPlayed'] = String(sfx.played);
           const h = hudFrom(state);
+          const now = performance.now();
+          ghost.current = [ghostStep(ghost.current[0], h.hp[0], now), ghostStep(ghost.current[1], h.hp[1], now)];
           hudRef.current = h;
           setHud(h);
           if (h.phase === PHASE_MATCH_END && !ended.current) {
@@ -187,7 +192,7 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
     <div className="flex h-full w-full items-center justify-center bg-black">
       <div className="relative" style={{ width: VIEW_W, height: VIEW_H, transform: `scale(${scale})`, transformOrigin: 'center' }}>
         <div ref={host} data-testid="arena" data-p1={p1} data-p2={p2} className="absolute inset-0" />
-        {hud && <Hud hud={hud} p1={p1} p2={p2} />}
+        {hud && <Hud hud={hud} ghost={[ghost.current[0].value, ghost.current[1].value]} p1={p1} p2={p2} />}
         {training && <InputDisplay inputs={inputs} />}
         {training && <TrainingBadge dummy={dummy} advantage={advantage} />}
         {online && stats && <NetBadge stats={stats} local={online.local} bridged={bridged} />}
@@ -212,30 +217,30 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
   );
 }
 
-function Hud({ hud, p1, p2 }: { hud: HudState; p1: string; p2: string }) {
+function Hud({ hud, ghost, p1, p2 }: { hud: HudState; ghost: [number, number]; p1: string; p2: string }) {
   const low = hud.timer <= 10;
   return (
     <div className="pointer-events-none absolute inset-x-0 top-0 select-none px-8 pt-6">
       <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-6">
-        <Health side={0} value={hud.hp[0]} wins={hud.wins[0]} name={p1} combo={hud.combo[0]} />
+        <Health side={0} value={hud.hp[0]} ghost={ghost[0]} wins={hud.wins[0]} name={p1} combo={hud.combo[0]} />
         <motion.div key={hud.timer} className={`display w-28 text-center text-[64px] leading-none ${low ? 'text-p1' : 'text-gold'}`}
           initial={low ? { scale: 1.25 } : false} animate={{ scale: 1 }} transition={{ duration: 0.2 }}>
           {hud.timer.toString().padStart(2, '0')}
         </motion.div>
-        <Health side={1} value={hud.hp[1]} wins={hud.wins[1]} name={p2} combo={hud.combo[1]} />
+        <Health side={1} value={hud.hp[1]} ghost={ghost[1]} wins={hud.wins[1]} name={p2} combo={hud.combo[1]} />
       </div>
       <div className="mt-1 text-center text-[11px] uppercase tracking-[0.3em] text-mist">Round {hud.round + 1}</div>
     </div>
   );
 }
 
-function Health({ side, value, wins, name, combo }: { side: 0 | 1; value: number; wins: number; name: string; combo: number }) {
+function Health({ side, value, ghost, wins, name, combo }: { side: 0 | 1; value: number; ghost: number; wins: number; name: string; combo: number }) {
   const flip = side === 1;
   const color = side === 0 ? 'bg-p1' : 'bg-p2';
   return (
     <div className={flip ? 'text-right' : ''}>
       <div className={`hp-track ${flip ? 'flip' : ''}`}>
-        <div className="hp-ghost" style={{ transform: `scaleX(${value})` }} />
+        <div className="hp-ghost" data-ghost={ghost} style={{ transform: `scaleX(${ghost})` }} />
         <div className={`hp-fill ${color}`} data-hp={value} style={{ transform: `scaleX(${value})` }} />
       </div>
       <div className={`mt-2 flex items-center gap-3 ${flip ? 'flex-row-reverse' : ''}`}>

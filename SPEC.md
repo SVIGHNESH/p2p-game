@@ -171,6 +171,9 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
   Each stepped frame posts a copy of the state (`Int32Array.slice()`, transferred) plus that frame's events.
 - Renderer/HUD read only that snapshot: the sim owns all gameplay state, the renderer owns only cosmetic state (sparks, shake, banners).
   Intro banners key off the `PreRound -> Fight` phase transition, not the `round_start` event (which fires at the start of pre-round).
+- Health bars: the coloured fill tracks HP frame-exactly while the gold ghost bar behind it lags (`ui/ghostHp.ts`).
+  A hit starts a 550 ms hold during which the ghost keeps the pre-combo high-water mark, so further chip in the same combo drains as one bar rather than a staircase; after the hold the ghost matches the fill and a 0.5 s CSS ease drains it.
+  Healing (round reset, rematch) snaps the ghost up immediately. The ghost state is advanced at frame time in `Fight.tsx`, not during render, so it survives StrictMode double-renders; `data-ghost` on the bar exposes the value for tests.
 
 ### 5.1.1 Online transport (apps/web/src/net)
 

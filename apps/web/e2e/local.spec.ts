@@ -203,3 +203,38 @@ test('F2 opens the move list with both fighters and their specials', async ({ pa
   await expect(list).toHaveCount(0);
   await expect(page.getByTestId('arena')).toBeVisible();
 });
+
+test('the ghost health bar lags the fill after a hit and then catches up', async ({ page }) => {
+  await openTitle(page);
+  await startLocal(page, MENU.local);
+  await expectFightStarted(page);
+  // Let the pre-round intro finish, then walk P1 into P2 so jabs connect.
+  await page.waitForTimeout(4500);
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(4000);
+  await page.keyboard.up('KeyD');
+  // Sample in-page: the hold is a few hundred ms and CDP round-trips are too slow to catch it from Node.
+  await page.evaluate(() => {
+    const w = window as unknown as { __lag: [number, number] | null };
+    w.__lag = null;
+    setInterval(() => {
+      const track = document.querySelectorAll('.hp-track')[1];
+      if (!track) return;
+      const ghost = Number(track.querySelector('.hp-ghost')!.getAttribute('data-ghost'));
+      const fill = Number(track.querySelector('.hp-fill')!.getAttribute('data-hp'));
+      if (ghost > fill) w.__lag = [ghost, fill];
+    }, 16);
+  });
+  for (let i = 0; i < 12; i++) { await page.keyboard.press('KeyU'); await page.waitForTimeout(220); }
+  const lag = await page.evaluate(() => (window as unknown as { __lag: [number, number] | null }).__lag);
+  expect(lag, 'gold ghost bar should hold above the fill right after a hit').not.toBeNull();
+  // Once the hold lapses the ghost drains to meet the fill.
+  await expect.poll(async () => {
+    const r = await page.evaluate(() => {
+      const track = document.querySelectorAll('.hp-track')[1]!;
+      return [Number(track.querySelector('.hp-ghost')!.getAttribute('data-ghost')),
+        Number(track.querySelector('.hp-fill')!.getAttribute('data-hp'))];
+    });
+    return r[0]! - r[1]!;
+  }).toBe(0);
+});
