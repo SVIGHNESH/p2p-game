@@ -5,7 +5,8 @@ import {
 } from '@gamep2p/sim';
 import { clampStage, STAGES, stageRng, type StageDef } from './stages.js';
 import { buildFor, poseFor, poseInputFromState, type Build, type Pt } from './pose.js';
-import { alphaFor, lerpPos } from './interp.js';
+import { alphaFor, lerpPos, SNAP_DIST } from './interp.js';
+import { approach, cameraTarget, MIN_ZOOM } from './camera.js';
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
@@ -30,8 +31,10 @@ export class Arena {
   private readonly layers: Graphics[] = [];
   private readonly floor = new Graphics();
   private stageDef: StageDef = STAGES[0]!;
-  /** Camera x in world units; the parallax layers slide against it. */
+  /** Camera x in world units; the world container pans to it and the parallax layers lag behind. */
   private camX = VIEW_W / 2;
+  /** Camera zoom; pushes in when the fighters are close. */
+  private camZoom = MIN_ZOOM;
   private readonly fighters = [new Graphics(), new Graphics()];
   private readonly boxes = [new Graphics(), new Graphics()];
   private readonly fx = new Graphics();
@@ -39,6 +42,12 @@ export class Arena {
   private readonly banner: Text;
   private sparks: Spark[] = [];
   private shake = 0;
+  private shakeX = 0;
+  private shakeY = 0;
+  /** Hitstop's momentary extra push-in, multiplied into the camera zoom. */
+  private punch = 1;
+  /** Set on a round reset so the camera jumps to its new framing instead of sliding to it. */
+  private snapCam = false;
   private flash = 0;
   private lastFrame = -1;
   private lastPhase = -1;
@@ -48,6 +57,7 @@ export class Arena {
   private prevProj: ProjDraw[] = [];
   private curProj: ProjDraw[] = [];
   private prevCam = VIEW_W / 2;
+  private prevZoom = MIN_ZOOM;
   private simElapsed = 0;
   private seenFrame = false;
   showBoxes = false;
@@ -144,12 +154,16 @@ export class Arena {
     f.rect(VIEW_W - 42, FLOOR - 80, 4, 80).fill({ color: 0xffffff, alpha: 0.08 });
   }
 
-  /** Slide each silhouette layer against the camera by its depth; nearer layers move more. */
+  /**
+   * Slide each silhouette layer against the camera by its depth; nearer layers move more.
+   * The world container already pans by the full camera offset, so a layer is pushed back by
+   * `1 - depth` of it to end up moving only `depth` of the way.
+   */
   private updateParallax(camX = this.camX): void {
     const dx = camX - VIEW_W / 2;
     this.stageDef.layers.forEach((layer, i) => {
       const lg = this.layers[i];
-      if (lg) lg.position.x = -dx * layer.depth;
+      if (lg) lg.position.x = dx * (1 - layer.depth);
     });
   }
 
@@ -157,10 +171,21 @@ export class Arena {
   render(s: Int32Array, events: SimEvent[]): void {
     if (!this.chars) return;
     for (const e of events) this.onEvent(e, s);
-    // Camera follows the midpoint of the fighters; only the parallax backdrop reacts (the view itself is fixed).
-    const mid = (s[pbase(0) + P_X]! + s[pbase(1) + P_X]!) / 128;
+    // Camera pans to the midpoint of the fighters and pushes in when they close the gap.
+    // The zoom eases slower than the pan so trading pokes does not pump the view.
+    const target = cameraTarget(s[pbase(0) + P_X]! / 64, s[pbase(1) + P_X]! / 64, VIEW_W);
     this.prevCam = this.camX;
-    this.camX += (mid - this.camX) * 0.15;
+    this.prevZoom = this.camZoom;
+    if (this.snapCam) {
+      this.snapCam = false;
+      this.camX = target.x;
+      this.camZoom = target.zoom;
+    } else {
+      this.camX = approach(this.camX, target.x, 0.15, 0.05);
+      this.camZoom = approach(this.camZoom, target.zoom, 0.06, 0.0005);
+    }
+    // A snapped camera must not then be interpolated from its old spot.
+    if (Math.abs(this.camX - this.prevCam) > SNAP_DIST) { this.prevCam = this.camX; this.prevZoom = this.camZoom; }
     this.lastFrame = s[0]!;
     // Snapshot the projectiles so the ticker can draw them between sim frames.
     this.prevProj = this.curProj;
@@ -174,13 +199,12 @@ export class Arena {
     this.prevPos = this.seenFrame ? this.curPos : [{ ...this.curPos[0] }, { ...this.curPos[1] }];
     this.curPos = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
     for (let p = 0 as 0 | 1; p < 2; p = (p + 1) as 0 | 1) this.drawFighter(s, p);
-    if (!this.seenFrame) { this.prevPos = [{ ...this.curPos[0] }, { ...this.curPos[1] }]; this.prevCam = this.camX; this.prevProj = this.curProj; }
+    if (!this.seenFrame) { this.prevPos = [{ ...this.curPos[0] }, { ...this.curPos[1] }]; this.prevCam = this.camX; this.prevZoom = this.camZoom; this.prevProj = this.curProj; }
     this.seenFrame = true;
     this.simElapsed = 0;
     // Draw at the older snapshot; the ticker walks forward from here to the new one.
     this.interpolate(0);
-    const hitstop = s[S_HITSTOP]!;
-    this.world.scale.set(hitstop > 0 ? 1.004 : 1);
+    this.punch = s[S_HITSTOP]! > 0 ? 1.004 : 1;
     // Phase transitions drive the intro banner; the sim's round_start fires at pre-round start.
     const phase = s[S_PHASE]!;
     if (phase === 1 && this.lastPhase === 0) this.showBanner('FIGHT', 45);
@@ -280,6 +304,8 @@ export class Arena {
         this.showBanner('K.O.', 110);
         break;
       case 'round_start':
+        // Both fighters teleport back to their start marks, so ease-in would read as a lurch.
+        this.snapCam = true;
         this.showBanner(s[S_SUDDEN] ? 'FINAL' : `ROUND ${e.data + 1}`, 95);
         break;
       case 'round_end':
@@ -315,6 +341,18 @@ export class Arena {
       this.projectiles.circle(x, y, 10).fill({ color: 0xffffff });
     }
     this.updateParallax(this.prevCam + (this.camX - this.prevCam) * a);
+    this.applyCamera(this.prevCam + (this.camX - this.prevCam) * a, this.prevZoom + (this.camZoom - this.prevZoom) * a);
+  }
+
+  /**
+   * Write the interpolated camera into the world container: pivot on the camera point at the floor
+   * line so the ground stays put while the view pushes in, then offset by the current screen shake.
+   */
+  private applyCamera(camX: number, zoom: number): void {
+    const z = zoom * this.punch;
+    this.world.scale.set(z);
+    this.world.pivot.set(camX, FLOOR);
+    this.world.position.set(VIEW_W / 2 + this.shakeX, FLOOR + this.shakeY);
   }
 
   private bannerT = 0;
@@ -338,15 +376,16 @@ export class Arena {
   /** Runs on the render ticker (display rate), independent of sim frames. */
   private cosmetic(): void {
     const dt = this.app.ticker.deltaTime;
+    // Screen shake decays; the offset rides on top of the camera transform.
+    if (this.shake > 0) {
+      this.shakeX = (Math.random() - 0.5) * this.shake;
+      this.shakeY = (Math.random() - 0.5) * this.shake * 0.6;
+      this.shake = Math.max(0, this.shake - dt * 1.2);
+    } else { this.shakeX = 0; this.shakeY = 0; }
     if (this.seenFrame) {
       this.simElapsed += this.app.ticker.deltaMS;
       this.interpolate(alphaFor(this.simElapsed));
     }
-    // Screen shake decays; offset is applied to the world container only.
-    if (this.shake > 0) {
-      this.world.position.set((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake * 0.6);
-      this.shake = Math.max(0, this.shake - dt * 1.2);
-    } else this.world.position.set(0, 0);
     // Sparks
     this.fx.clear();
     if (this.flash > 0) {
