@@ -8,6 +8,7 @@ import { buildFor, poseFor, poseInputFromState, type Build, type Pt } from './po
 import { alphaFor, lerpPos, SNAP_DIST } from './interp.js';
 import { approach, cameraTarget, MIN_ZOOM } from './camera.js';
 import { shakeAdd, shakeInit, shakeStep } from './shake.js';
+import { clampDelta, stepBannerScale, stepFlash, stepSparks, type Spark } from './fx.js';
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
@@ -20,8 +21,6 @@ const enum St { Idle = 0, Walk, Crouch, Jump, Attack, Hitstun, Blockstun, Knockd
 
 interface Pos { x: number; y: number }
 interface ProjDraw { x: number; y: number; color: number }
-
-interface Spark { x: number; y: number; vx: number; vy: number; life: number; max: number; color: number; size: number }
 
 /** Pixi renderer for the fight. Reads a state snapshot each frame; owns only cosmetic state. */
 export class Arena {
@@ -383,7 +382,7 @@ export class Arena {
 
   /** Runs on the render ticker (display rate), independent of sim frames. */
   private cosmetic(): void {
-    const dt = this.app.ticker.deltaTime;
+    const dt = clampDelta(this.app.ticker.deltaTime);
     // Screen shake decays in wall-clock time; the offset rides on top of the camera transform.
     const off = shakeStep(this.shake, this.app.ticker.deltaMS);
     this.shakeX = off.x;
@@ -396,25 +395,16 @@ export class Arena {
     this.fx.clear();
     if (this.flash > 0) {
       this.fx.rect(-40, -40, VIEW_W + 80, VIEW_H + 80).fill({ color: 0xffffff, alpha: this.flash * 0.6 });
-      this.flash = Math.max(0, this.flash - dt * 0.08);
+      this.flash = stepFlash(this.flash, dt);
     }
-    const alive: Spark[] = [];
+    this.sparks = stepSparks(this.sparks, dt);
     for (const sp of this.sparks) {
-      sp.x += sp.vx * dt;
-      sp.y += sp.vy * dt;
-      sp.vy += 0.5 * dt;
-      sp.vx *= 0.92;
-      sp.life -= dt;
-      if (sp.life <= 0) continue;
       const t = sp.life / sp.max;
       this.fx.rect(sp.x - sp.size * t * 0.5, sp.y - sp.size * t * 0.5, sp.size * t, sp.size * t).fill({ color: sp.color, alpha: t });
-      alive.push(sp);
     }
-    this.sparks = alive;
     // Banner: punch-in then fade
     if (this.banner.visible) {
-      const sc = this.banner.scale.x;
-      this.banner.scale.set(sc + (1 - sc) * 0.25 * dt);
+      this.banner.scale.set(stepBannerScale(this.banner.scale.x, dt));
       this.bannerT -= dt;
       if (this.bannerT < 20) this.banner.alpha = Math.max(0, this.bannerT / 20);
       if (this.bannerT <= 0) this.banner.visible = false;
