@@ -13,6 +13,7 @@ import { CHARACTERS } from '../match.js';
 import { ghostInit, ghostStep, type GhostState } from './ghostHp.js';
 import { hudDirty } from './hudDirty.js';
 import { superState, superThreshold } from './superMeter.js';
+import { escapeAction, shouldAutoPause } from './pause.js';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
 
 interface Props { p1: CharacterId; p2: CharacterId; seed: number; /** Cosmetic stage index (see render/stages.ts). */ stage: number; training: boolean; online?: OnlineStart; /** Playback of a recorded stream instead of a live match. */ replay?: Replay; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
@@ -24,6 +25,7 @@ const SEEK_FRAMES = 300;
 export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, onQuit }: Props) {
   const [stats, setStats] = useState<NetStats | null>(null);
   const [confirmQuit, setConfirmQuit] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [moveList, setMoveList] = useState(false);
   const [bridged, setBridged] = useState(false);
   const host = useRef<HTMLDivElement>(null);
@@ -43,6 +45,8 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
   const playbackRef = useRef<PlaybackState>(playback);
   const moveListRef = useRef(false);
   moveListRef.current = moveList;
+  /** Set by the effect below so the overlay's buttons drive the same pause path as the Escape key. */
+  const pauseRef = useRef<(v: boolean) => void>(() => {});
 
   useEffect(() => {
     const el = host.current!;
@@ -75,6 +79,8 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
           sfx.play(events);
           el.dataset['sfxPlayed'] = String(sfx.played);
           const h = hudFrom(state);
+          // Test hook: the sim's own frame counter, so a frozen clock is observable from the DOM.
+          el.dataset['frame'] = String(h.frame);
           const now = performance.now();
           const prevGhost: [number, number] = [ghost.current[0].value, ghost.current[1].value];
           ghost.current = [ghostStep(ghost.current[0], h.hp[0], now), ghostStep(ghost.current[1], h.hp[1], now)];
@@ -141,6 +147,17 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
       setPlayback(next);
       (match as ReplayMatch | null)?.control({ paused: next.paused, speed: next.speed });
     };
+    const pausedRef = { current: false };
+    // The pause menu freezes the offline sim clock in the Worker; cosmetics keep rendering.
+    const setPause = (v: boolean) => {
+      if (pausedRef.current === v) return;
+      pausedRef.current = v;
+      setPaused(v);
+      if (match instanceof LocalMatch) match.setPaused(v);
+    };
+    pauseRef.current = setPause;
+    const onVisibility = () => { if (shouldAutoPause({ online: !!online, replay: !!replay, ended: ended.current }, document.hidden)) setPause(true); };
+    document.addEventListener('visibilitychange', onVisibility);
     const onKey = (e: KeyboardEvent) => {
       if (replay && match instanceof ReplayMatch) {
         const pb = playbackRef.current;
@@ -174,7 +191,11 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
         setMoveList((v) => !v);
         return;
       }
-      if (e.code === 'Escape' && moveListRef.current) { setMoveList(false); return; }
+      if (e.code === 'Escape') {
+        const act = escapeAction({ online: !!online, replay: !!replay, ended: ended.current, moveList: moveListRef.current, paused: pausedRef.current });
+        if (act === 'close-move-list') { setMoveList(false); return; }
+        if (act === 'toggle-pause') { setPause(!pausedRef.current); return; }
+      }
       if (training && e.code === 'Tab' && match instanceof LocalMatch) {
         e.preventDefault();
         const next = DUMMY_MODES[(DUMMY_MODES.indexOf(dummyRef.current) + 1) % DUMMY_MODES.length]!;
@@ -191,6 +212,7 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
       alive = false;
       window.removeEventListener('resize', fit);
       window.removeEventListener('keydown', onKey);
+      document.removeEventListener('visibilitychange', onVisibility);
       if (endTimer) clearTimeout(endTimer);
       if (el.dataset['inputTimer']) clearInterval(Number(el.dataset['inputTimer']));
       match?.stop();
@@ -221,8 +243,20 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
             </div>
           </div>
         )}
+        {paused && (
+          <div data-testid="pause-menu" className="absolute inset-0 flex items-center justify-center bg-black/70">
+            <div className="border-2 border-gold bg-ink-2 px-12 py-8 text-center">
+              <div className="display text-5xl text-white">PAUSED</div>
+              <div className="mt-1 text-xs uppercase tracking-widest text-mist">The match clock is stopped</div>
+              <div className="mt-6 flex justify-center gap-4">
+                <button data-testid="pause-resume" onClick={() => pauseRef.current(false)} className="display border border-gold px-6 py-1 text-2xl text-gold hover:bg-gold hover:text-ink">RESUME</button>
+                <button data-testid="pause-quit" onClick={onQuit} className="display border border-white/30 px-6 py-1 text-2xl text-white hover:border-p1 hover:text-p1">QUIT</button>
+              </div>
+            </div>
+          </div>
+        )}
         {error && <div className="absolute inset-x-0 top-1/2 bg-p1/90 p-4 text-center font-mono text-sm">{error}</div>}
-        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60">{training && <><kbd>Tab</kbd> dummy </>}{replay && <><kbd>Space</kbd> pause <kbd>←</kbd> <kbd>→</kbd> step <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> 5s <kbd>Home</kbd> restart <kbd>[</kbd> <kbd>]</kbd> speed </>}<kbd>F1</kbd> boxes <kbd>F2</kbd> moves <kbd>Esc</kbd> {online ? 'forfeit' : replay ? 'stop' : 'quit'}</div>
+        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60">{training && <><kbd>Tab</kbd> dummy </>}{replay && <><kbd>Space</kbd> pause <kbd>←</kbd> <kbd>→</kbd> step <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> 5s <kbd>Home</kbd> restart <kbd>[</kbd> <kbd>]</kbd> speed </>}<kbd>F1</kbd> boxes <kbd>F2</kbd> moves <kbd>Esc</kbd> {online ? 'forfeit' : replay ? 'stop' : 'pause'}</div>
       </div>
     </div>
   );

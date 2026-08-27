@@ -80,6 +80,11 @@ export class LocalMatch {
     this.post({ type: 'training', dummy });
   }
 
+  /** Freeze or resume the sim clock (pause menu). Cosmetics keep rendering; no sim time accrues. */
+  setPaused(paused: boolean): void {
+    this.post({ type: 'pause', paused });
+  }
+
   start(): void {
     this.detach = this.poller.attach();
     const pump = () => {

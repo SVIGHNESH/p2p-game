@@ -16,6 +16,8 @@ export type ToWorker =
   | { type: 'start-replay'; seed: number; chars: [unknown, unknown]; inputs: number[] }
   /** Playback controls: pause/resume, advance exactly one frame while paused, change speed (0.25..4), or seek to an absolute frame. */
   | { type: 'playback'; paused?: boolean; step?: boolean; speed?: number; seek?: number }
+  /** Offline only (local/training): freeze or resume the sim clock. Ignored while a netcode Session is running. */
+  | { type: 'pause'; paused: boolean }
   | { type: 'input'; p1: number; p2: number }
   | { type: 'net'; bytes: Uint8Array }
   /** Online: a transferred RTCDataChannel; the worker then sends/receives directly, bypassing the main thread. */

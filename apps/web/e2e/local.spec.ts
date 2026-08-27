@@ -34,7 +34,9 @@ test('training mode starts and Esc returns to the title', async ({ page }) => {
   for (let i = 0; i < 4; i++) { await page.keyboard.press('KeyU'); await page.waitForTimeout(400); }
   await expect(badge).toHaveAttribute('data-advantage', /^-\d+$/);
   await page.screenshot({ path: 'test-results/training-advantage.png' });
+  // Esc opens the pause menu; QUIT leaves the fight.
   await page.keyboard.press('Escape');
+  await page.getByTestId('pause-quit').click();
   await expect(page.getByText('Local Versus')).toBeVisible();
 });
 
@@ -268,4 +270,34 @@ test('the HUD only re-renders when a displayed value changes', async ({ page }) 
   const after = Number(await arena.getAttribute('data-hud-updates'));
   expect(after).toBeGreaterThan(before);
   expect(after - before).toBeLessThanOrEqual(8);
+});
+
+test('Esc pauses a local match, freezing the sim clock, and resume continues it', async ({ page }) => {
+  await openTitle(page);
+  await startLocal(page, MENU.local);
+  await expectFightStarted(page);
+  const arena = page.getByTestId('arena');
+  const frame = async () => Number(await arena.getAttribute('data-frame'));
+  // Baseline: the Worker's own clock is accurate, but this headless page's timers stretch under
+  // software rendering, so the resume rate is compared against a measured baseline, not against 60.
+  await page.waitForTimeout(600);
+  const b0 = await frame();
+  await page.waitForTimeout(1000);
+  const baseline = (await frame()) - b0;
+  expect(baseline).toBeGreaterThan(30);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('pause-menu')).toBeVisible();
+  // The Worker holds its clock while paused: the sim frame counter must not move at all.
+  const at = await frame();
+  await page.waitForTimeout(1000);
+  expect(await frame()).toBe(at);
+  await page.screenshot({ path: 'test-results/pause-menu.png' });
+  // Esc again resumes from exactly where it stopped: no catch-up burst for the paused wall time.
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('pause-menu')).toHaveCount(0);
+  const r0 = await frame();
+  await page.waitForTimeout(1000);
+  const resumed = (await frame()) - r0;
+  expect(resumed).toBeGreaterThan(baseline * 0.5);
+  expect(resumed).toBeLessThan(baseline * 1.5);
 });

@@ -21,6 +21,7 @@ let playbackAt = 0;
 let playbackPaused = false;
 let playbackSpeed = 1;
 let playbackStep = 0; // single frames requested while paused
+let simPaused = false; // offline pause menu (never set while a Session is running)
 let playbackSeed = 0;
 // Seek support: state snapshots keyed by frame index, taken every SNAP_EVERY frames as playback advances.
 const SNAP_EVERY = 300;
@@ -151,6 +152,8 @@ function loop(): void {
   } else if (state) {
     // Catch up at most 4 frames when the tab was throttled; beyond that just resync the clock.
     while (now >= nextTick && n < 4) {
+      // Offline pause menu: hold the clock where it is so no time accrues while the overlay is up.
+      if (simPaused) { nextTick = now; break; }
       if (playback) {
         if (playbackPaused) {
           // Paused: hold the clock, unless a single step was requested.
@@ -194,6 +197,7 @@ function stop(): void {
   localReplay = null;
   training = null;
   playback = null;
+  simPaused = false;
   snapshots = new Map();
   chars = null;
   channel?.close();
@@ -253,6 +257,9 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       if (m.step && playbackPaused) playbackStep++;
       if (m.speed !== undefined && Number.isFinite(m.speed)) playbackSpeed = Math.min(4, Math.max(0.25, m.speed));
       if (m.seek !== undefined && Number.isFinite(m.seek)) seek(m.seek);
+    } else if (m.type === 'pause') {
+      // Online is authoritative for both peers' clocks, so pausing there is not offered.
+      if (!session) { simPaused = m.paused; nextTick = performance.now(); }
     } else if (m.type === 'input') {
       if (!playback) inputs = [m.p1, m.p2];
     } else if (m.type === 'net') {
