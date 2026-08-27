@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PRE_ROUND_FRAMES, MAX_HP } from '../src/constants.js';
+import { KO_SLOWMO_FRAMES, PRE_ROUND_FRAMES, MAX_HP } from '../src/constants.js';
+const C = { KO_SLOWMO_FRAMES };
 import type { SimEvent } from '../src/events.js';
 import { fp } from '../src/fixed.js';
 import * as I from '../src/input.js';
@@ -96,5 +97,34 @@ describe('hit resolution', () => {
     expect(s[L.P1_BASE + L.P_X]).toBeLessThan(s[L.P2_BASE + L.P_X]!);
     tick(I.IN_LEFT, I.IN_LEFT, 600);
     expect(s[L.P1_BASE + L.P_X]).toBeGreaterThanOrEqual(fp(40));
+  });
+});
+
+describe('KO slow-mo', () => {
+  it('advances the world every other frame for KO_SLOWMO_FRAMES after a KO, then at full speed', () => {
+    const { s, tick } = fightReady();
+    s[L.P2_BASE + L.P_HP] = 10;
+    tick(I.IN_LP, 0); tick(0, 0, 8);
+    expect(s[L.S_PHASE]).toBe(L.Phase.RoundEnd);
+    expect(s[L.S_KO_SLOWMO]).toBe(1);
+    const stateT = (p: number) => s[L.pbase(p as 0 | 1) + L.P_STATE_T]!;
+    // Inside the window: the KO'd player's state timer grows by 1 per 2 sim frames.
+    tick(0, 0, 1); // to an even phase frame
+    const t0 = stateT(1), y0 = s[L.P2_BASE + L.P_Y]!;
+    tick(0, 0, 2);
+    expect(stateT(1)).toBe(t0 + 1);
+    expect(s[L.P2_BASE + L.P_Y]).not.toBe(y0);
+    // Past the window: full speed.
+    while (s[L.S_PHASE_T]! <= C.KO_SLOWMO_FRAMES) tick(0, 0, 1);
+    const t1 = stateT(1);
+    tick(0, 0, 2);
+    expect(stateT(1)).toBe(t1 + 2);
+  });
+  it('does not slow a time-over round', () => {
+    const { s, tick } = fightReady();
+    s[L.S_TIMER] = 1;
+    tick(0, 0, 1);
+    expect(s[L.S_PHASE]).toBe(L.Phase.RoundEnd);
+    expect(s[L.S_KO_SLOWMO]).toBe(0);
   });
 });

@@ -194,6 +194,7 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
 Design: dark arena aesthetic, charcoal `#0B0D12` base, `#FF3B3B` (P1), `#3B82FF` (P2), gold `#F5C542` for KO/timer.
 Type: `Bebas Neue` for numerals/titles, `Inter` for UI text.
 Motion: animated screen transitions, health bars with delayed ghost bar, hit sparks, screen shake on heavies, slow-mo on KO.
+Slow-mo on KO lives in the sim, not the renderer, so it is deterministic and rollback-safe: when a round ends by KO (`S_KO_SLOWMO` = 1, never on time-over) the world only advances on even `S_PHASE_T` frames for the first `KO_SLOWMO_FRAMES` (60) frames of `RoundEnd`, so the fall plays at half speed for one second and then resumes at full speed.
 
 Screens:
 1. **Loading** - preloads atlases with a progress bar (assets served Brotli by Caddy; budget < 30 MB).

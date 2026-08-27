@@ -17,6 +17,7 @@ export const S_WINNER = 8; // -1 none, 0 p1, 1 p2, 2 draw (round)
 export const S_MATCH_WINNER = 9; // -1 none, 0, 1
 export const S_HITSTOP = 10; // global freeze frames remaining
 export const S_SUDDEN = 11; // 1 if current round is sudden death
+export const S_KO_SLOWMO = 12; // 1 while the current RoundEnd was caused by a KO (drives half-speed slow-mo)
 export const GLOBAL_SIZE = 16;
 
 // --- per-player block ---

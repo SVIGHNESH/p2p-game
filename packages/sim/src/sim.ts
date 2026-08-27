@@ -28,6 +28,7 @@ function resetRound(s: Int32Array): void {
   s[L.S_TIMER] = C.ROUND_FRAMES;
   s[L.S_WINNER] = -1;
   s[L.S_HITSTOP] = 0;
+  s[L.S_KO_SLOWMO] = 0;
   const hp = s[L.S_SUDDEN] ? idiv(C.MAX_HP, 5) : C.MAX_HP;
   for (let p = 0; p < 2; p++) {
     const b = L.pbase(p as 0 | 1);
@@ -66,6 +67,11 @@ export function step(s: Int32Array, inputs: Inputs, chars: Chars, emit: EventSin
   }
 
   const live = phase === Phase.Fight;
+  // KO slow-mo (deterministic, so rollback-safe): half speed for the first KO_SLOWMO_FRAMES of RoundEnd.
+  if (!live && s[L.S_KO_SLOWMO] === 1 && s[L.S_PHASE_T]! <= C.KO_SLOWMO_FRAMES && (s[L.S_PHASE_T]! & 1) === 1) {
+    recordPrev(s, inputs);
+    return;
+  }
   // During RoundEnd the loser keeps falling but no new actions happen; feed neutral input.
   const in0 = live ? inputs[0] & I.IN_MASK : 0;
   const in1 = live ? inputs[1] & I.IN_MASK : 0;
@@ -689,6 +695,7 @@ function checkRoundEnd(s: Int32Array, ev: (t: SimEventType, p: number, d: number
   s[L.S_WINNER] = winner;
   s[L.S_PHASE] = Phase.RoundEnd; s[L.S_PHASE_T] = 0;
   s[L.S_HITSTOP] = 0;
+  s[L.S_KO_SLOWMO] = hp0 <= 0 || hp1 <= 0 ? 1 : 0;
   for (let p = 0; p < 2; p++) {
     const b = L.pbase(p as 0 | 1);
     const lost = winner === 2 || winner !== p;

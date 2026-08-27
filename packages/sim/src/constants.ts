@@ -6,6 +6,8 @@ export const ROUND_FRAMES = ROUND_SECONDS * TICK_RATE;
 export const ROUNDS_TO_WIN = 2;
 export const PRE_ROUND_FRAMES = 120;
 export const ROUND_END_FRAMES = 150;
+// KO slow-mo: for the first N RoundEnd frames after a KO the world only advances on even phase frames (half speed).
+export const KO_SLOWMO_FRAMES = 60;
 
 export const STAGE_WIDTH = fp(1280);
 export const STAGE_LEFT = fp(40);
