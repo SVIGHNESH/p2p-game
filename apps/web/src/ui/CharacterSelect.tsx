@@ -102,7 +102,7 @@ export function CharacterSelect({ training, go, back }: { training: boolean; go:
           <Panel p={0} id={CHARACTER_IDS[cursor[0]]!} ready={ready[0]} onToggle={() => toggle(0)} />
 
           <motion.div className="flex flex-col items-center gap-5" initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 0.25 }}>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-3 gap-4">
               {CHARACTER_IDS.map((id, i) => {
                 const f = FIGHTERS[id];
                 const c1 = cursor[0] === i, c2 = cursor[1] === i;

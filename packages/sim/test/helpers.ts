@@ -7,6 +7,7 @@ export function loadChar(id: string): Character {
 }
 export const KAEL = loadChar('kael');
 export const BRAK = loadChar('brak');
+export const SABLE = loadChar('sable');
 
 /** Deterministic random input stream; mostly held directions with bursts of buttons. */
 export function randomInputs(seed: number, frames: number): Uint16Array {

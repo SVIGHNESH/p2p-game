@@ -7,9 +7,10 @@ import { InputPoller } from './input/poller.js';
 import { loadBindings } from './input/bindings.js';
 import kaelJson from '@gamep2p/sim/characters/kael.json';
 import brakJson from '@gamep2p/sim/characters/brak.json';
+import sableJson from '@gamep2p/sim/characters/sable.json';
 
-export const CHARACTERS: Record<string, unknown> = { kael: kaelJson, brak: brakJson };
-export const CHARACTER_IDS = ['kael', 'brak'] as const;
+export const CHARACTERS: Record<string, unknown> = { kael: kaelJson, brak: brakJson, sable: sableJson };
+export const CHARACTER_IDS = ['kael', 'brak', 'sable'] as const;
 export type CharacterId = (typeof CHARACTER_IDS)[number];
 
 /** Plain snapshot for the React HUD; rebuilt each sim frame. */

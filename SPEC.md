@@ -130,7 +130,8 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
 
 ## 4. Gameplay spec (v1)
 
-- 2 characters at launch: **Kael** (rushdown) and **Brak** (grappler), 4 stretch.
+- 3 characters at launch: **Kael** (rushdown), **Brak** (grappler) and **Sable** (zoner), 4 stretch.
+  The roster is data-driven: a new fighter is one `packages/sim/characters/<id>.json`, an entry in `CHARACTERS`/`CHARACTER_IDS` (`apps/web/src/match.ts`, the index is the wire/replay id so only append) and a `FIGHTERS` card in `apps/web/src/ui/fighters.ts`; the select grid, lobby picker, move list and replay names read those lists.
 - Best of 3 rounds, 99 s rounds, sudden death on double KO.
 - Inputs: 4 directions + 4 attack buttons (LP, RP, LK, RK) + throw (LP+RP). Naming is internal; rename before any public release.
 - Move list per character: 10 normals (8 ground, 2 air), 3 motion specials, 1 throw, 1 "burst" super at <25% health.
@@ -141,6 +142,8 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
   Specials use `dir: "any"`, so the direction held at the button press is irrelevant.
   Kael: `blitz_rush` (down, downforward, forward + LP, advancing mid), `rising_dragon` (forward, down, downforward + RP, launcher), `tornado_kick` (down, downback, back + LK).
   Brak: `boulder_toss` (down, downforward, forward + RP, projectile), `quake_stomp` (down, downback, back + RK, low knockdown), `goring_charge` (back, forward + LP, long-range knockdown).
+  Sable: `needle_shot` (down, downforward, forward + LP, fast projectile), `drift_orb` (down, downback, back + RP, slow long-lived projectile so both can share the screen), `mist_veil` (down, downback, back + LK, close-range knockdown with a negative `advance` that carries Sable backwards); her burst is the only projectile super.
+  Sable walks back faster than forward (`backSpeed` 4 > `walkSpeed` 3) and has the longest backdash, with the lowest throw damage of the cast.
 - Keyboard default (WASD + UIJK) and gamepad; remappable, saved in localStorage.
 - Local versus (one keyboard or two pads), Training (dummy, hitbox overlay, input display, replay playback).
 - Training rules (applied by the Worker around `step()`, never inside the sim): the round clock is pinned to 99 s, both health bars refill once both fighters have been in neutral (idle/walk/crouch, no stun) for 60 consecutive frames, and `Tab` cycles the P2 dummy through stand / crouch / block / crouch block / manual (manual hands P2 back to its own bindings; block holds away from P1 based on the dummy's facing).
@@ -353,7 +356,7 @@ gamep2p/
 2. **Online** (2 weeks)
    Exit: play with a friend on another network, RTT shown, no desyncs in 10 matches, TURN verified with `external-ip`, replay download works.
 3. **Content + polish** (4 weeks)
-   Exit: 2 characters with art/animations, 3 stages, SFX with rollback-safe audio, VFX, full menu flow, gamepad, loading screen.
+   Exit: 3 characters with art/animations, 3 stages, SFX with rollback-safe audio, VFX, full menu flow, gamepad, loading screen.
 4. **Hardening** (1 week)
    Exit: training mode with replay playback, settings, disconnect/forfeit flow, rate limiting, uptime pinger.
 

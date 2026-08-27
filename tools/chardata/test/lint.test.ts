@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { lintCharacter, moveKind, RULES } from '../src/lint.ts';
 import kael from '@gamep2p/sim/characters/kael.json';
 import brak from '@gamep2p/sim/characters/brak.json';
+import sable from '@gamep2p/sim/characters/sable.json';
 
 describe('lintCharacter', () => {
   it('passes the shipped roster with no errors', () => {
-    for (const [id, c] of [['kael', kael], ['brak', brak]] as const) {
+    for (const [id, c] of [['kael', kael], ['brak', brak], ['sable', sable]] as const) {
       const r = lintCharacter(c, id);
       expect(r.character?.id).toBe(id);
       expect(r.issues.filter((i) => i.level === 'error')).toEqual([]);
