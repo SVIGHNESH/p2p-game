@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { chooseMenu, expectFightStarted, MENU, openTitle } from './helpers.js';
+import { chooseMenu, expectFightStarted, lockInFighters, MENU, openTitle, startLocal } from './helpers.js';
 
 test('local versus starts a fight from the title screen', async ({ page }) => {
   await openTitle(page);
-  await chooseMenu(page, MENU.local);
+  await startLocal(page, MENU.local);
   await expectFightStarted(page);
   // Hitboxes are off outside training by default; F1 toggles and persists the choice.
   const arena = page.getByTestId('arena');
@@ -15,7 +15,7 @@ test('local versus starts a fight from the title screen', async ({ page }) => {
 
 test('training mode starts and Esc returns to the title', async ({ page }) => {
   await openTitle(page);
-  await chooseMenu(page, MENU.training);
+  await startLocal(page, MENU.training);
   await expectFightStarted(page);
   const badge = page.getByTestId('training-badge');
   await expect(badge).toHaveAttribute('data-dummy', 'stand');
@@ -40,7 +40,7 @@ test('render scale setting applies to the next fight', async ({ page }) => {
   expect(await page.evaluate(() => localStorage.getItem('gamep2p.renderScale.v1'))).toBe('0.5');
   await page.keyboard.press('Escape');
   await openTitle(page);
-  await chooseMenu(page, MENU.local);
+  await startLocal(page, MENU.local);
   await expectFightStarted(page);
   await expect(page.getByTestId('arena')).toHaveAttribute('data-resolution', '0.5');
   const canvas = page.locator('[data-testid="arena"] canvas');
@@ -57,7 +57,7 @@ test('sfx volume setting persists and the fight plays round-start sounds once', 
   expect(await page.evaluate(() => localStorage.getItem('gamep2p.sfxVolume.v1'))).toBe('6');
   await page.keyboard.press('Escape');
   await openTitle(page);
-  await chooseMenu(page, MENU.local);
+  await startLocal(page, MENU.local);
   await expectFightStarted(page);
   const arena = page.getByTestId('arena');
   await expect(arena).toHaveAttribute('data-sfx', 'true');
@@ -75,6 +75,53 @@ test('stage picker cycles, persists and applies to the fight', async ({ page }) 
   await expect(card).toHaveAttribute('data-stage', 'ember-temple');
   expect(await page.evaluate(() => localStorage.getItem('gamep2p.stage.v1'))).toBe('1');
   await page.keyboard.press('Enter');
+  await lockInFighters(page);
   await expectFightStarted(page);
   await expect(page.getByTestId('arena')).toHaveAttribute('data-stage', 'ember-temple');
+});
+
+test('character select: two cursors, lock-in, Esc unlocks, reveal starts the picked fight', async ({ page }) => {
+  await openTitle(page);
+  await chooseMenu(page, MENU.local);
+  const sel = page.getByTestId('select');
+  await expect(sel).toHaveAttribute('data-ready', '00');
+  await expect(page.getByTestId('panel-p1')).toHaveAttribute('data-fighter', 'kael');
+  await expect(page.getByTestId('panel-p2')).toHaveAttribute('data-fighter', 'brak');
+  // P1 moves right onto Brak, P2 moves left onto Kael: both cursors on the grid at once.
+  await page.keyboard.press('KeyD');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByTestId('panel-p1')).toHaveAttribute('data-fighter', 'brak');
+  await expect(page.getByTestId('panel-p2')).toHaveAttribute('data-fighter', 'kael');
+  await page.keyboard.press('KeyU');
+  await expect(sel).toHaveAttribute('data-ready', '10');
+  // Locked cursors ignore movement; Esc unlocks instead of leaving.
+  await page.keyboard.press('KeyA');
+  await expect(page.getByTestId('panel-p1')).toHaveAttribute('data-fighter', 'brak');
+  await page.keyboard.press('Escape');
+  await expect(sel).toHaveAttribute('data-ready', '00');
+  await page.keyboard.press('KeyU');
+  await page.keyboard.press('Numpad4');
+  await expect(page.getByTestId('reveal')).toBeVisible();
+  await expectFightStarted(page);
+  const arena = page.getByTestId('arena');
+  await expect(arena).toHaveAttribute('data-p1', 'brak');
+  await expect(arena).toHaveAttribute('data-p2', 'kael');
+});
+
+test('character select: Esc with nothing locked returns to the title; training picks the dummy with P1 keys', async ({ page }) => {
+  await openTitle(page);
+  await chooseMenu(page, MENU.training);
+  await expect(page.getByTestId('select')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Local Versus')).toBeVisible();
+  await chooseMenu(page, MENU.training);
+  await expect(page.getByTestId('select')).toBeVisible();
+  await page.keyboard.press('KeyU');
+  await expect(page.getByTestId('select')).toHaveAttribute('data-ready', '10');
+  await page.keyboard.press('KeyA');
+  await expect(page.getByTestId('panel-p2')).toHaveAttribute('data-fighter', 'kael');
+  await page.keyboard.press('KeyU');
+  await expect(page.getByTestId('reveal')).toBeVisible();
+  await expectFightStarted(page);
+  await expect(page.getByTestId('arena')).toHaveAttribute('data-p2', 'kael');
 });

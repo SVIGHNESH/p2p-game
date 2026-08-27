@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Title } from './Title.js';
+import { CharacterSelect } from './CharacterSelect.js';
 import { Fight } from './Fight.js';
 import { Results } from './Results.js';
 import { OnlineResults } from './OnlineResults.js';
@@ -14,6 +15,7 @@ import { clampStage } from '../render/stages.js';
 
 export type Screen =
   | { name: 'title' }
+  | { name: 'select'; training: boolean }
   | { name: 'fight'; p1: CharacterId; p2: CharacterId; seed: number; stage: number; training: boolean }
   | { name: 'results'; winner: number; p1: CharacterId; p2: CharacterId; seed: number; stage: number; training: boolean; replay: Replay | null }
   | { name: 'lobby' }
@@ -37,6 +39,7 @@ export function App() {
           transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }}
         >
           {screen.name === 'title' && <Title go={setScreen} />}
+          {screen.name === 'select' && <CharacterSelect training={screen.training} go={setScreen} back={() => setScreen({ name: 'title' })} />}
           {screen.name === 'lobby' && <Lobby go={setScreen} back={() => setScreen({ name: 'title' })} initialRoom={roomFromHash(location.hash)} />}
           {screen.name === 'online-fight' && (
             <Fight

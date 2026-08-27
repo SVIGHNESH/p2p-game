@@ -14,6 +14,20 @@ export async function chooseMenu(page: Page, index: number) {
   await page.keyboard.press('Enter');
 }
 
+/** Character select: lock both sides in with their attack keys and wait for the VS reveal to hand off. */
+export async function lockInFighters(page: Page) {
+  await expect(page.getByTestId('select')).toBeVisible();
+  await page.keyboard.press('KeyU');
+  await page.keyboard.press('Numpad4');
+  await expect(page.getByTestId('reveal')).toBeVisible();
+}
+
+/** Title -> Local Versus / Training -> lock in the default fighters. */
+export async function startLocal(page: Page, item: number) {
+  await chooseMenu(page, item);
+  await lockInFighters(page);
+}
+
 /** The fight HUD is up once the round timer (99 at round start) renders. */
 export async function expectFightStarted(page: Page) {
   await expect(page.getByText('Round 1')).toBeVisible();

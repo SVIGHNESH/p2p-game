@@ -198,11 +198,18 @@ Slow-mo on KO lives in the sim, not the renderer, so it is deterministic and rol
 
 Screens:
 1. **Loading** - preloads atlases with a progress bar (assets served Brotli by Caddy; budget < 30 MB).
-2. **Title** - logo, animated background, Local / Training / Play Online / Watch Replay / Settings.
+2. **Title** - logo, animated background, Local / Training / Play Online / Watch Replay / Settings, plus the stage card (screen 5).
 3. **Online lobby** - Create room (6-char code + copy invite link) / Join room (paste invite link).
    Shows: signaling -> waiting for opponent -> connecting P2P -> connected (direct / relayed).
    Fighter pick and ready-up live on the same screen (v1 merges character select into the lobby); the opponent's pick and ready state update live.
-4. **Character select** - split grid, simultaneous pick, ready-up, portrait reveal.
+4. **Character select** (`src/ui/CharacterSelect.tsx`) - Local Versus and Training go through it; online keeps the merged lobby pick.
+   One shared grid, two cursors at once: P1 moves with `A`/`D`, locks in with `U`/`J` (or Enter/Space) and unlocks with `I`/`K`; P2 moves with the arrows, locks with `Numpad4`/`Numpad5`/`NumpadEnter` and unlocks with `Numpad1`/`Numpad2`.
+   Clicking a cell moves P1's cursor (right-click moves P2's) and each side panel has a LOCK IN button.
+   A locked cursor ignores movement; `Esc` unlocks the most recently locked side, or returns to the Title when nothing is locked.
+   Training: once P1 has locked in, the P1 keys drive the dummy's (P2) cursor and lock.
+   When both sides are locked a portrait reveal (names slam in from each side, VS in the middle) holds for `REVEAL_MS` (1400 ms), then the fight mounts with a fresh seed and the Title's stage pick.
+   Side panels show name, archetype, tagline and speed/power/range bars from `src/ui/fighters.ts` (presentation only; the sim reads the character JSON).
+   Test hooks: the screen root `data-testid=select` carries `data-ready` (`"10"` = P1 locked only), `panel-p1`/`panel-p2` carry `data-fighter` and `data-ready`, the reveal overlay is `data-testid=reveal`, and the fight's arena host exposes `data-p1`/`data-p2`.
 5. **Stage select** - 3 stages with parallax: Neon District, Ember Temple, Frost Summit (`src/render/stages.ts`).
    Stages are cosmetic and procedural (no atlases): a banded sky gradient, a horizon glow and two or three silhouette layers (`towers` / `hills` / `pillars` / `stars`) drawn from a deterministic PRNG, each layer sliding against a camera that eases toward the fighters' midpoint by its `depth` (0 = pinned, 1 = moves with the floor).
    v1 has no separate screen: the Title shows a stage card next to the fighter cards (`data-testid=stage-pick`, `data-stage`), a click cycles it and the index persists in `gamep2p.stage.v1`.
@@ -316,7 +323,7 @@ gamep2p/
 - `netcode`: two-peer harness with injected latency/jitter/loss, asserts final state arrays are equal; rollback event-dedupe test.
 - `server`: Fastify inject tests for room lifecycle, origin check, token gating on `/ice-config`.
 - E2E: Playwright (`apps/web/e2e`, `pnpm --filter @gamep2p/web e2e`) against the built bundle served by the built signaling server on one origin (`playwright.config.ts` starts `apps/server/dist` on port 4173 with `STATIC_DIR=../web/dist`).
-  Specs: local versus and training start a fight and Esc returns to the title, Tab cycles the training dummy and the clock stays at 99 while a fight would normally have counted down; a synthetic replay file plays back with pause/step/speed and a malformed file shows the error line; two contexts create/join a room via the invite link, the DataChannel connects via **host candidates only** (no TURN in CI), both peers pick/ready and the round starts on both, then P2 forfeits, both accept the rematch and re-enter the fight in lockstep, and Back to title on one side shows `Opponent left` on the other (the forfeit path keeps the whole rematch flow under a minute, where a played-out match takes ~4 min in the harness).
+  Specs: local versus and training go through character select (two cursors, lock-in, Esc unlock/back, training dummy pick, reveal, the picked ids reach the arena host) and start a fight, Esc returns to the title, Tab cycles the training dummy and the clock stays at 99 while a fight would normally have counted down; a synthetic replay file plays back with pause/step/speed and a malformed file shows the error line; two contexts create/join a room via the invite link, the DataChannel connects via **host candidates only** (no TURN in CI), both peers pick/ready and the round starts on both, then P2 forfeits, both accept the rematch and re-enter the fight in lockstep, and Back to title on one side shows `Opponent left` on the other (the forfeit path keeps the whole rematch flow under a minute, where a played-out match takes ~4 min in the harness).
   Two Playwright projects: `chromium` runs every spec, `firefox` runs only the online spec so the WebRTC path (loopback ICE, negotiated game channel, Worker transfer) is proven on two engines.
   Locally `PLAYWRIGHT_CHROMIUM=/usr/bin/chromium` drives a system Chromium (Firefox uses Playwright's own build, `playwright install firefox`); CI's `e2e` job installs both and uploads traces on failure.
 - Manual: real cross-network test (hotspot vs home Wi-Fi) to validate TURN, verified relayed and direct paths both work.

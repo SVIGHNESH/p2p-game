@@ -173,7 +173,7 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
   return (
     <div className="flex h-full w-full items-center justify-center bg-black">
       <div className="relative" style={{ width: VIEW_W, height: VIEW_H, transform: `scale(${scale})`, transformOrigin: 'center' }}>
-        <div ref={host} data-testid="arena" className="absolute inset-0" />
+        <div ref={host} data-testid="arena" data-p1={p1} data-p2={p2} className="absolute inset-0" />
         {hud && <Hud hud={hud} p1={p1} p2={p2} />}
         {training && <InputDisplay inputs={inputs} />}
         {training && <TrainingBadge dummy={dummy} />}
