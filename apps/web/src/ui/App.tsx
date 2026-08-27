@@ -13,13 +13,14 @@ import { roomFromHash } from '../net/signaling.js';
 import type { Replay } from '@gamep2p/netcode';
 import { downloadReplay } from '../replay.js';
 import { clampStage } from '../render/stages.js';
+import type { CpuDifficulty } from '../worker/cpu.js';
 
 export type Screen =
   | { name: 'loading' }
   | { name: 'title' }
-  | { name: 'select'; training: boolean }
-  | { name: 'fight'; p1: CharacterId; p2: CharacterId; seed: number; stage: number; training: boolean }
-  | { name: 'results'; winner: number; p1: CharacterId; p2: CharacterId; seed: number; stage: number; training: boolean; replay: Replay | null }
+  | { name: 'select'; training: boolean; /** Versus CPU: P2 is driven by the AI at this difficulty. */ cpu?: CpuDifficulty | undefined }
+  | { name: 'fight'; p1: CharacterId; p2: CharacterId; seed: number; stage: number; training: boolean; cpu?: CpuDifficulty | undefined }
+  | { name: 'results'; winner: number; p1: CharacterId; p2: CharacterId; seed: number; stage: number; training: boolean; cpu?: CpuDifficulty | undefined; replay: Replay | null }
   | { name: 'lobby' }
   | { name: 'online-fight'; start: OnlineStart }
   | { name: 'online-results'; winner: number; start: OnlineStart; reason: string | null; replay: Replay | null }
@@ -44,7 +45,7 @@ export function App() {
         >
           {screen.name === 'loading' && <Loading done={afterBoot} />}
           {screen.name === 'title' && <Title go={setScreen} />}
-          {screen.name === 'select' && <CharacterSelect training={screen.training} go={setScreen} back={() => setScreen({ name: 'title' })} />}
+          {screen.name === 'select' && <CharacterSelect training={screen.training} cpu={screen.cpu} go={setScreen} back={() => setScreen({ name: 'title' })} />}
           {screen.name === 'lobby' && <Lobby go={setScreen} back={() => setScreen({ name: 'title' })} initialRoom={roomFromHash(location.hash)} />}
           {screen.name === 'online-fight' && (
             <Fight
@@ -74,8 +75,8 @@ export function App() {
           )}
           {screen.name === 'fight' && (
             <Fight
-              p1={screen.p1} p2={screen.p2} seed={screen.seed} stage={screen.stage} training={screen.training}
-              onEnd={(winner, replay) => setScreen({ name: 'results', winner, p1: screen.p1, p2: screen.p2, seed: screen.seed, stage: screen.stage, training: screen.training, replay })}
+              p1={screen.p1} p2={screen.p2} seed={screen.seed} stage={screen.stage} training={screen.training} cpu={screen.cpu}
+              onEnd={(winner, replay) => setScreen({ name: 'results', winner, p1: screen.p1, p2: screen.p2, seed: screen.seed, stage: screen.stage, training: screen.training, cpu: screen.cpu, replay })}
               onQuit={() => setScreen({ name: 'title' })}
             />
           )}
@@ -83,7 +84,7 @@ export function App() {
             <Results
               winner={screen.winner} p1={screen.p1} p2={screen.p2}
               download={screen.replay ? () => downloadReplay(screen.replay!) : null}
-              rematch={() => setScreen({ name: 'fight', p1: screen.p1, p2: screen.p2, seed: (Math.random() * 0xffffffff) >>> 0, stage: screen.stage, training: screen.training })}
+              rematch={() => setScreen({ name: 'fight', p1: screen.p1, p2: screen.p2, seed: (Math.random() * 0xffffffff) >>> 0, stage: screen.stage, training: screen.training, cpu: screen.cpu })}
               back={() => setScreen({ name: 'title' })}
             />
           )}

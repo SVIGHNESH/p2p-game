@@ -1,13 +1,17 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import type { Screen } from './App.js';
 import { useMenu } from './useMenu.js';
 import { pickReplayFile, replayCharacters } from '../replay.js';
-import { loadStage, saveStage } from '../prefs.js';
+import { loadStage, saveStage, loadCpuDifficulty, saveCpuDifficulty, nextCpuDifficulty } from '../prefs.js';
 import { STAGE_COUNT, STAGES } from '../render/stages.js';
+
+/** Index of the Versus CPU entry; A/D cycle its difficulty while it is selected. */
+const CPU_ITEM = 1;
 
 const ITEMS = [
   { label: 'Local Versus', hint: 'Pick fighters, two players on one keyboard or two pads' },
+  { label: 'Versus CPU', hint: 'One player against the AI - A/D changes the difficulty' },
   { label: 'Training', hint: 'Hitboxes on, infinite time, Tab sets the dummy' },
   { label: 'Play Online', hint: 'Create a room and share the link' },
   { label: 'Watch Replay', hint: 'Open a downloaded replay file' },
@@ -17,12 +21,15 @@ const ITEMS = [
 export function Title({ go }: { go: (s: Screen) => void }) {
   const [replayError, setReplayError] = useState<string | null>(null);
   const [stage, setStage] = useState(() => loadStage(localStorage, STAGE_COUNT));
+  const [cpu, setCpu] = useState(() => loadCpuDifficulty());
   const cycleStage = () => setStage((s) => saveStage((s + 1) % STAGE_COUNT));
+  const cycleCpu = useCallback(() => setCpu((d) => saveCpuDifficulty(nextCpuDifficulty(d))), []);
   const onSelect = useCallback((i: number) => {
     if (i === 0) go({ name: 'select', training: false });
-    else if (i === 1) go({ name: 'select', training: true });
-    else if (i === 2) go({ name: 'lobby' });
-    else if (i === 3) {
+    else if (i === 1) go({ name: 'select', cpu: loadCpuDifficulty(), training: false });
+    else if (i === 2) go({ name: 'select', training: true });
+    else if (i === 3) go({ name: 'lobby' });
+    else if (i === 4) {
       setReplayError(null);
       pickReplayFile().then((r) => {
         if (!r) return;
@@ -30,9 +37,19 @@ export function Title({ go }: { go: (s: Screen) => void }) {
         go({ name: 'replay', replay: r, p1, p2 });
       }, (e: unknown) => setReplayError(`Could not load replay: ${e instanceof Error ? e.message : String(e)}`));
     }
-    else if (i === 4) go({ name: 'settings' });
+    else if (i === 5) go({ name: 'settings' });
   }, [go]);
   const [index] = useMenu(ITEMS.length, onSelect);
+  // Left/right on the Versus CPU row cycles easy -> normal -> hard without leaving the menu.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (index !== CPU_ITEM || !['KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight'].includes(e.code)) return;
+      e.preventDefault();
+      cycleCpu();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [index, cycleCpu]);
 
   return (
     <div className="title-bg relative h-full w-full overflow-hidden">
@@ -56,6 +73,10 @@ export function Title({ go }: { go: (s: Screen) => void }) {
                 initial={{ x: -40, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ delay: 0.3 + i * 0.07 }}
                 onClick={() => onSelect(i)}>
                 {it.label}
+                {i === CPU_ITEM && (
+                  <button data-testid="cpu-difficulty" data-difficulty={cpu} className="ml-3 align-middle font-ui text-sm uppercase tracking-widest text-gold"
+                    onClick={(e) => { e.stopPropagation(); cycleCpu(); }}>[{cpu}]</button>
+                )}
                 {i === index && <div className="font-ui text-xs tracking-widest text-mist uppercase">{it.hint}</div>}
               </motion.li>
             ))}

@@ -6,6 +6,7 @@ import { FIGHTERS } from './fighters.js';
 import { loadStage } from '../prefs.js';
 import { STAGE_COUNT } from '../render/stages.js';
 import { NAV, pollPads } from '../input/padNav.js';
+import type { CpuDifficulty } from '../worker/cpu.js';
 
 /** Frames the VS reveal stays up before the fight mounts. */
 export const REVEAL_MS = 1400;
@@ -17,7 +18,9 @@ const P2_LEFT = ['ArrowLeft'], P2_RIGHT = ['ArrowRight'], P2_OK = ['Numpad4', 'N
  * Character select: one shared grid, two cursors moving at once, each side locks in on its own attack keys.
  * In training the P1 keys drive the dummy's cursor once P1 has locked in.
  */
-export function CharacterSelect({ training, go, back }: { training: boolean; go: (s: Screen) => void; back: () => void }) {
+export function CharacterSelect({ training, cpu, go, back }: { training: boolean; cpu?: CpuDifficulty | undefined; go: (s: Screen) => void; back: () => void }) {
+  // Single-player modes (training, versus CPU): P1's controls also pick P2 once P1 has locked in.
+  const solo = training || cpu !== undefined;
   const [cursor, setCursor] = useState<[number, number]>([0, 1]);
   const [ready, setReady] = useState<[boolean, boolean]>([false, false]);
   const st = useRef({ cursor, ready });
@@ -33,15 +36,15 @@ export function CharacterSelect({ training, go, back }: { training: boolean; go:
     });
     const lock = (p: 0 | 1, v: boolean) => setReady((r) => { const n = [...r] as [boolean, boolean]; n[p] = v; return n; });
     // Training: after P1 locks in, the same keys/pad pick the dummy.
-    const p1Target = (): 0 | 1 => (training && st.current.ready[0] ? 1 : 0);
+    const p1Target = (): 0 | 1 => (solo && st.current.ready[0] ? 1 : 0);
     const escape = () => {
       const { ready } = st.current;
-      if (ready[1] && (!training || p1Target() === 1)) lock(1, false);
+      if (ready[1] && (!solo || p1Target() === 1)) lock(1, false);
       else if (ready[0]) lock(0, false);
       else back();
     };
     const onKey = (e: KeyboardEvent) => {
-      const p1Target: 0 | 1 = (training && st.current.ready[0] ? 1 : 0);
+      const p1Target: 0 | 1 = (solo && st.current.ready[0] ? 1 : 0);
       if (e.code === 'Escape') escape();
       else if (P1_LEFT.includes(e.code)) move(p1Target, -1);
       else if (P1_RIGHT.includes(e.code)) move(p1Target, 1);
@@ -68,17 +71,17 @@ export function CharacterSelect({ training, go, back }: { training: boolean; go:
       if (p1 & NAV.back) { if (st.current.ready[1]) lock(1, false); else escape(); }
     });
     return () => { window.removeEventListener('keydown', onKey); stop(); };
-  }, [training, back]);
+  }, [solo, back]);
 
   // Both locked: hold the reveal, then start.
   useEffect(() => {
     if (!both) return;
     const t = setTimeout(() => {
       const p1 = CHARACTER_IDS[st.current.cursor[0]]!, p2 = CHARACTER_IDS[st.current.cursor[1]]!;
-      go({ name: 'fight', p1, p2, seed: (Math.random() * 0xffffffff) >>> 0, stage: loadStage(localStorage, STAGE_COUNT), training });
+      go({ name: 'fight', p1, p2, seed: (Math.random() * 0xffffffff) >>> 0, stage: loadStage(localStorage, STAGE_COUNT), training, cpu });
     }, REVEAL_MS);
     return () => clearTimeout(t);
-  }, [both, go, training]);
+  }, [both, go, training, cpu]);
 
   const click = (p: 0 | 1, i: number) => {
     if (ready[p]) return;
@@ -87,7 +90,7 @@ export function CharacterSelect({ training, go, back }: { training: boolean; go:
   const toggle = (p: 0 | 1) => setReady((r) => { const n = [...r] as [boolean, boolean]; n[p] = !r[p]; return n; });
 
   return (
-    <div className="title-bg relative h-full w-full overflow-hidden" data-testid="select" data-ready={`${ready[0] ? 1 : 0}${ready[1] ? 1 : 0}`} data-cursor={`${cursor[0]}${cursor[1]}`} data-training={training ? 1 : 0}>
+    <div className="title-bg relative h-full w-full overflow-hidden" data-testid="select" data-ready={`${ready[0] ? 1 : 0}${ready[1] ? 1 : 0}`} data-cursor={`${cursor[0]}${cursor[1]}`} data-training={training ? 1 : 0} data-cpu={cpu ?? ''}>
       <div className="scanlines absolute inset-0 opacity-70" />
       <motion.div className="absolute inset-y-0 left-0 w-1/2 bg-p1/10" style={{ clipPath: 'polygon(0 0, 100% 0, 85% 100%, 0 100%)' }} initial={{ x: -200 }} animate={{ x: 0 }} transition={{ duration: 0.6, ease: [0.2, 0.8, 0.2, 1] }} />
       <motion.div className="absolute inset-y-0 right-0 w-1/2 bg-p2/10" style={{ clipPath: 'polygon(15% 0, 100% 0, 100% 100%, 0 100%)' }} initial={{ x: 200 }} animate={{ x: 0 }} transition={{ duration: 0.6, ease: [0.2, 0.8, 0.2, 1] }} />
@@ -95,7 +98,7 @@ export function CharacterSelect({ training, go, back }: { training: boolean; go:
       <div className="relative z-10 flex h-full flex-col px-[6vw] py-[5vh]">
         <motion.div className="text-center" initial={{ y: -20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.1 }}>
           <div className="display text-[clamp(48px,7vw,88px)] leading-none text-white">CHOOSE YOUR <span className="text-gold">FIGHTER</span></div>
-          <div className="mt-1 text-xs uppercase tracking-[0.35em] text-mist">{training ? 'Training - pick yourself, then the dummy' : 'Local versus - both players pick at once'}</div>
+          <div className="mt-1 text-xs uppercase tracking-[0.35em] text-mist">{training ? 'Training - pick yourself, then the dummy' : cpu ? `Versus CPU (${cpu}) - pick yourself, then your opponent` : 'Local versus - both players pick at once'}</div>
         </motion.div>
 
         <div className="flex flex-1 items-center justify-between gap-8">
@@ -108,7 +111,7 @@ export function CharacterSelect({ training, go, back }: { training: boolean; go:
                 const c1 = cursor[0] === i, c2 = cursor[1] === i;
                 return (
                   <div key={id} className="relative">
-                    <button data-testid={`cell-${id}`} onClick={() => click(training && ready[0] ? 1 : 0, i)} onContextMenu={(e) => { e.preventDefault(); click(1, i); }}
+                    <button data-testid={`cell-${id}`} onClick={() => click(solo && ready[0] ? 1 : 0, i)} onContextMenu={(e) => { e.preventDefault(); click(1, i); }}
                       className="display relative h-40 w-32 overflow-hidden border-2 border-white/15 bg-ink-2/85 text-left transition-transform hover:-translate-y-0.5">
                       <div className="absolute inset-x-0 bottom-0 h-1/2 bg-white/5 blur-xl" />
                       <div className="absolute inset-x-3 bottom-3">

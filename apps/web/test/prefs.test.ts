@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampInputDelay, loadInputDelay, saveInputDelay } from '../src/prefs.js';
+import { clampCpuDifficulty, clampInputDelay, loadCpuDifficulty, loadInputDelay, nextCpuDifficulty, saveCpuDifficulty, saveInputDelay } from '../src/prefs.js';
 
 function mem() {
   const m = new Map<string, string>();
@@ -85,5 +85,25 @@ describe('stage pref', () => {
     // Deterministic silhouettes: same seed, same sequence.
     const a = stageRng(7); const b = stageRng(7);
     expect([a(), a(), a()]).toEqual([b(), b(), b()]);
+  });
+});
+
+describe('cpu difficulty', () => {
+  it('defaults to normal and round-trips a valid value', () => {
+    const s = mem();
+    expect(loadCpuDifficulty(s)).toBe('normal');
+    saveCpuDifficulty('hard', s);
+    expect(loadCpuDifficulty(s)).toBe('hard');
+  });
+
+  it('falls back to normal for junk', () => {
+    expect(clampCpuDifficulty('impossible')).toBe('normal');
+    expect(clampCpuDifficulty(null)).toBe('normal');
+  });
+
+  it('cycles easy -> normal -> hard -> easy', () => {
+    expect(nextCpuDifficulty('easy')).toBe('normal');
+    expect(nextCpuDifficulty('normal')).toBe('hard');
+    expect(nextCpuDifficulty('hard')).toBe('easy');
   });
 });

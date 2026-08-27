@@ -1,3 +1,5 @@
+import { CPU_DIFFICULTIES, type CpuDifficulty } from './worker/cpu.js';
+
 /** Persisted player preferences that are not control bindings. */
 const INPUT_DELAY_KEY = 'gamep2p.inputDelay.v1';
 export const INPUT_DELAY_MIN = 0;
@@ -104,4 +106,26 @@ export function loadStage(storage: Pick<Storage, 'getItem'> = localStorage, coun
 export function saveStage(v: number, storage: Pick<Storage, 'setItem'> = localStorage): number {
   storage.setItem(STAGE_KEY, String(v));
   return v;
+}
+
+const CPU_DIFFICULTY_KEY = 'gamep2p.cpuDifficulty.v1';
+
+/** Last chosen versus-CPU difficulty; anything unrecognised falls back to `normal`. */
+export function clampCpuDifficulty(v: unknown): CpuDifficulty {
+  return CPU_DIFFICULTIES.includes(v as CpuDifficulty) ? (v as CpuDifficulty) : 'normal';
+}
+
+export function loadCpuDifficulty(storage: Pick<Storage, 'getItem'> = localStorage): CpuDifficulty {
+  return clampCpuDifficulty(storage.getItem(CPU_DIFFICULTY_KEY));
+}
+
+export function saveCpuDifficulty(v: unknown, storage: Pick<Storage, 'setItem'> = localStorage): CpuDifficulty {
+  const d = clampCpuDifficulty(v);
+  storage.setItem(CPU_DIFFICULTY_KEY, d);
+  return d;
+}
+
+/** Next difficulty in the easy -> normal -> hard -> easy cycle. */
+export function nextCpuDifficulty(v: CpuDifficulty): CpuDifficulty {
+  return CPU_DIFFICULTIES[(CPU_DIFFICULTIES.indexOf(v) + 1) % CPU_DIFFICULTIES.length]!;
 }

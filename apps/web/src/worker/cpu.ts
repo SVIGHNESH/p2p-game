@@ -29,6 +29,29 @@ export const THROW_RANGE = 62;
 export const APPROACH_RANGE = 240;
 /** Frames between decisions: the CPU cannot react faster than a human's ~10 frame reaction. */
 export const REACT_FRAMES = 10;
+
+/** Versus-CPU difficulty. `normal` is the tuning the training dummy has always used. */
+export type CpuDifficulty = 'easy' | 'normal' | 'hard';
+export const CPU_DIFFICULTIES: CpuDifficulty[] = ['easy', 'normal', 'hard'];
+
+export interface CpuTuning {
+  /** Frames a decision is held; the effective reaction time. */
+  react: number;
+  /** Percent chance an incoming attack is actually blocked (the rest of the time the CPU keeps doing what it was doing). */
+  block: number;
+  /** Frames between attacks. */
+  cooldown: number;
+  /** Percent chance a throw is taken at throw range. */
+  throwChance: number;
+}
+
+export const CPU_TUNING: Record<CpuDifficulty, CpuTuning> = {
+  // Slow to react, blocks less than half of what it sees, and pokes rarely.
+  easy: { react: 20, block: 40, cooldown: 36, throwChance: 10 },
+  normal: { react: REACT_FRAMES, block: 100, cooldown: 18, throwChance: 25 },
+  // Near frame-perfect blocking and much tighter pressure.
+  hard: { react: 6, block: 100, cooldown: 11, throwChance: 35 },
+};
 /** Frames a chosen attack button is held; long enough that press latching is irrelevant. */
 export const PRESS_FRAMES = 3;
 
@@ -64,8 +87,11 @@ export class Cpu {
   /** Frames left before another attack may be started (so it does not mash). */
   private cooldown = 0;
 
-  constructor(seed = 0x9e3779b9) {
+  private readonly t: CpuTuning;
+
+  constructor(seed = 0x9e3779b9, difficulty: CpuDifficulty = 'normal') {
     this.rng = seed | 0;
+    this.t = CPU_TUNING[difficulty];
   }
 
   reset(): void {
@@ -99,7 +125,7 @@ export class Cpu {
       return this.held;
     }
     this.held = this.decide(s, base, foe);
-    this.hold = REACT_FRAMES - 1;
+    this.hold = this.t.react - 1;
     return this.held;
   }
 
@@ -118,12 +144,12 @@ export class Cpu {
     const away = this.away(s, base, foe);
 
     // Defence first: an incoming attack in range is blocked, sometimes crouch-blocked.
-    if (threatening(s, foe) && dist < ATTACK_RANGE + 40) {
+    if (threatening(s, foe) && dist < ATTACK_RANGE + 40 && (this.t.block >= 100 || this.roll() < this.t.block)) {
       this.hold = 6;
       return this.roll() < 35 ? away | IN_DOWN : away;
     }
 
-    if (dist <= THROW_RANGE && this.cooldown === 0 && this.roll() < 25) {
+    if (dist <= THROW_RANGE && this.cooldown === 0 && this.roll() < this.t.throwChance) {
       this.cooldown = 40;
       this.hold = PRESS_FRAMES;
       return IN_LP | IN_RP;
@@ -132,7 +158,7 @@ export class Cpu {
     if (dist <= ATTACK_RANGE) {
       if (this.cooldown > 0) return this.roll() < 50 ? away : 0;
       const r = this.roll();
-      this.cooldown = 18;
+      this.cooldown = this.t.cooldown;
       this.hold = PRESS_FRAMES;
       const btn = ATTACKS[r % ATTACKS.length]!;
       // Low pokes come out crouching, so the mix is not all standing highs.

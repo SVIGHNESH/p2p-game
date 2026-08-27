@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createState, fp, IN_DOWN, IN_LEFT, IN_LP, IN_RIGHT, IN_RP, P1_BASE, P2_BASE, P_STATE, P_STATE_T, P_X, S_PHASE } from '@gamep2p/sim';
-import { APPROACH_RANGE, ATTACK_RANGE, Cpu } from '../src/worker/cpu.js';
+import { APPROACH_RANGE, ATTACK_RANGE, CPU_TUNING, Cpu, THROW_RANGE } from '../src/worker/cpu.js';
 
 const FIGHT = 1;
 const ATTACK = 4; // PState.Attack
@@ -85,5 +85,48 @@ describe('Cpu', () => {
     const masks = run(new Cpu(11), s, 300);
     const presses = masks.filter((m) => m & (IN_LP | IN_RP)).length;
     expect(presses).toBeLessThan(120);
+  });
+});
+
+describe('Cpu difficulty', () => {
+  /** Attacks the CPU starts over n frames of a frozen in-range state. */
+  function attacks(difficulty: 'easy' | 'normal' | 'hard', frames = 600): number {
+    const s = fight(500, 500 + THROW_RANGE + 20);
+    const cpu = new Cpu(7, difficulty);
+    let n = 0, prev = 0;
+    for (let i = 0; i < frames; i++) {
+      const m = cpu.step(s, 1);
+      if ((m & (IN_LP | IN_RP)) && !(prev & (IN_LP | IN_RP))) n++;
+      prev = m;
+    }
+    return n;
+  }
+
+  it('tunes reaction, cooldown and throw rate per difficulty', () => {
+    expect(CPU_TUNING.easy.react).toBeGreaterThan(CPU_TUNING.normal.react);
+    expect(CPU_TUNING.hard.react).toBeLessThan(CPU_TUNING.normal.react);
+    expect(CPU_TUNING.hard.cooldown).toBeLessThan(CPU_TUNING.normal.cooldown);
+    expect(CPU_TUNING.easy.block).toBeLessThan(100);
+    expect(CPU_TUNING.normal.block).toBe(100);
+  });
+
+  it('defaults to the normal tuning, which is what the training dummy always used', () => {
+    const s = fight(300, 700);
+    expect(run(new Cpu(5), s, 200)).toEqual(run(new Cpu(5, 'normal'), s, 200));
+  });
+
+  it('attacks more often the harder it is', () => {
+    expect(attacks('hard')).toBeGreaterThan(attacks('normal'));
+    expect(attacks('normal')).toBeGreaterThan(attacks('easy'));
+  });
+
+  it('lets attacks through on easy but never on normal', () => {
+    const s = fight(500, 500 + ATTACK_RANGE - 10);
+    s[P1_BASE + P_STATE] = ATTACK;
+    s[P1_BASE + P_STATE_T] = 2;
+    // The CPU is P2 standing to the right of P1, so blocking away is IN_RIGHT.
+    const blocked = (d: 'easy' | 'normal') => run(new Cpu(11, d), s, 300).filter((m) => m & IN_RIGHT).length;
+    expect(blocked('normal')).toBe(300);
+    expect(blocked('easy')).toBeLessThan(300);
   });
 });

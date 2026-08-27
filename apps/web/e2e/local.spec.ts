@@ -326,3 +326,24 @@ test('training: the CPU dummy fights back', async ({ page }) => {
   expect(minHp).toBeLessThan(1);
   await page.screenshot({ path: 'test-results/training-cpu.png' });
 });
+
+test('versus CPU: the difficulty cycles on the title and the AI fights a real match', async ({ page }) => {
+  await openTitle(page);
+  await page.keyboard.press('ArrowDown'); // Versus CPU
+  const chip = page.getByTestId('cpu-difficulty');
+  await expect(chip).toHaveAttribute('data-difficulty', 'normal');
+  await page.keyboard.press('KeyD');
+  await expect(chip).toHaveAttribute('data-difficulty', 'hard');
+  await page.keyboard.press('Enter');
+  // Single-player select: P1's keys pick both sides.
+  await expect(page.getByTestId('select')).toHaveAttribute('data-cpu', 'hard');
+  await page.keyboard.press('KeyU');
+  await page.keyboard.press('KeyU');
+  await expect(page.getByTestId('reveal')).toBeVisible();
+  await expectFightStarted(page);
+  // A real match, so damage sticks: P1 idles and the CPU has to land something.
+  await page.waitForTimeout(9000);
+  const hp = await page.locator('.hp-fill').first().getAttribute('data-hp');
+  expect(Number(hp)).toBeLessThan(1);
+  await page.screenshot({ path: 'test-results/versus-cpu.png' });
+});

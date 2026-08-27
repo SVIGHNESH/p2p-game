@@ -1,4 +1,5 @@
 import type { SimEvent } from '@gamep2p/sim';
+import type { CpuDifficulty } from './cpu.js';
 import type { Replay, StallReason } from '@gamep2p/netcode';
 
 /** Training dummy behaviour; `manual` hands P2 back to its keyboard/pad bindings. */
@@ -7,7 +8,7 @@ export const DUMMY_MODES: DummyMode[] = ['stand', 'crouch', 'block', 'crouch-blo
 
 /** Main thread -> worker. */
 export type ToWorker =
-  | { type: 'start'; seed: number; chars: [unknown, unknown]; characters: [number, number]; /** Training: clock frozen, health refills in neutral, dummy behaviour applies. */ training?: boolean }
+  | { type: 'start'; seed: number; chars: [unknown, unknown]; characters: [number, number]; /** Training: clock frozen, health refills in neutral, dummy behaviour applies. */ training?: boolean; /** Offline versus-CPU: the worker drives P2 with the CPU at this difficulty. Ignored in training (use the `cpu` dummy) and online. */ cpu?: CpuDifficulty | undefined }
   /** Training only: change how the P2 dummy behaves. */
   | { type: 'training'; dummy: DummyMode }
   /** Online: run a netcode Session for `local`; `net` messages are DataChannel bytes from the peer. */

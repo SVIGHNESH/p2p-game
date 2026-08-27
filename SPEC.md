@@ -147,6 +147,8 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
 - Keyboard default (WASD + UIJK) and gamepad; remappable, saved in localStorage.
 - Local versus (one keyboard or two pads), Training (dummy, hitbox overlay, input display, replay playback).
 - Training rules (applied by the Worker around `step()`, never inside the sim): the round clock is pinned to 99 s, both health bars refill once both fighters have been in neutral (idle/walk/crouch, no stun) for 60 consecutive frames, and `Tab` cycles the P2 dummy through stand / crouch / block / crouch block / cpu / manual (manual hands P2 back to its own bindings; block holds away from P1 based on the dummy's facing).
+  Versus CPU is a full match (rounds, timer, results, replay recording) in which the Worker synthesises P2's bitmask from the same `Cpu` before `step()`, seeded from the match seed so the recorded replay plays back identically; it is refused online and in training, where the `cpu` dummy mode covers it.
+  Difficulty (`CPU_TUNING`) scales the decision hold, the attack cooldown, the throw rate and - on easy only - the chance an incoming attack is blocked at all; `normal` is the tuning the training dummy has always used, and the extra block roll is skipped at 100% so its input stream is unchanged.
   `cpu` (`apps/web/src/worker/cpu.ts`) drives the dummy with a deterministic opponent AI so training doubles as a solo fight: it reads only the snapshot and its own xorshift state (never the sim's RNG), returns a plain input bitmask, and re-decides at most every `REACT_FRAMES` (10) frames so it cannot react faster than a human.
   Its policy is block first (hold away, sometimes crouching, while P1 is in the first 24 frames of an attack, and keep holding away through its own stun so wake-up pressure is guarded), then walk in from beyond `ATTACK_RANGE` (105 px) with occasional jump-ins and spacing resets, then poke or throw once close, rate-limited by an attack cooldown so it never mashes.
   A combo that empties a bar still KOs and resets the round, and Esc opens the pause menu (QUIT returns to the title).
@@ -231,11 +233,13 @@ Screens:
    The screen stays up at least `LOADING_MIN_MS` (600 ms) so the bar reads as a bar; a WebGL or Worker failure keeps the screen with the message and a RETRY button instead of a blank arena later.
    Test hooks: `data-testid=loading` with `data-error`, `loading-step`, `loading-error`.
    Static assets are served compressed by Caddy; if real atlases arrive later they join the step list here (budget < 30 MB).
-2. **Title** - logo, animated background, Local / Training / Play Online / Watch Replay / Settings, plus the stage card (screen 5).
+2. **Title** - logo, animated background, Local Versus / Versus CPU / Training / Play Online / Watch Replay / Settings, plus the stage card (screen 5).
+   The Versus CPU row carries a difficulty chip (`data-testid=cpu-difficulty`, `data-difficulty`); `A`/`D` (or the arrows, or a click on the chip) cycles easy -> normal -> hard while that row is selected and the choice persists in `gamep2p.cpuDifficulty.v1`.
 3. **Online lobby** - Create room (6-char code + copy invite link) / Join room (paste invite link).
    Shows: signaling -> waiting for opponent -> connecting P2P -> connected (direct / relayed).
    Fighter pick and ready-up live on the same screen (v1 merges character select into the lobby); the opponent's pick and ready state update live.
-4. **Character select** (`src/ui/CharacterSelect.tsx`) - Local Versus and Training go through it; online keeps the merged lobby pick.
+4. **Character select** (`src/ui/CharacterSelect.tsx`) - Local Versus, Versus CPU and Training go through it; online keeps the merged lobby pick.
+   In the single-player modes (training and versus CPU, `data-cpu` carries the difficulty) P1's controls pick P2 as well, once P1 has locked in.
    One shared grid, two cursors at once: P1 moves with `A`/`D`, locks in with `U`/`J` (or Enter/Space) and unlocks with `I`/`K`; P2 moves with the arrows, locks with `Numpad4`/`Numpad5`/`NumpadEnter` and unlocks with `Numpad1`/`Numpad2`.
    Gamepads: pad 0 moves P1 with dpad/stick left-right, locks with `A`/`X`, and `B`/`Y` unlocks or backs out like `Esc`; pad 1 does the same for P2 (in training pad 0 drives the dummy after P1 locks, like the keys).
    Clicking a cell moves P1's cursor (right-click moves P2's) and each side panel has a LOCK IN button.

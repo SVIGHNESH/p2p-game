@@ -5,8 +5,11 @@ import { Encoder, decode, MsgType, type Message } from '@gamep2p/protocol';
 import type { FromWorker, NetStats, ToWorker } from './messages.js';
 import { Training } from './training.js';
 import { PressLatch } from '../input/latch.js';
+import { Cpu } from './cpu.js';
 
 let training: Training | null = null;
+/** Versus-CPU: drives P2 offline when the match was started with a difficulty. */
+let cpu: Cpu | null = null;
 
 const MS_PER_FRAME = 1000 / 60;
 let state: Int32Array | null = null;
@@ -173,6 +176,9 @@ function loop(): void {
       }
       const events: SimEvent[] = [];
       const live: [number, number] = playback ? inputs : [inputs[0] | latch[0].take(), inputs[1] | latch[1].take()];
+      // Versus CPU: P2's bitmask is synthesised before the step, so replay recording and the sim
+      // see it as an ordinary player input.
+      if (cpu && !playback) live[1] = cpu.step(state, 1);
       const frameInputs = training ? training.before(state, live) : live;
       step(state, frameInputs, chars, (e) => events.push(e));
       if (training) {
@@ -199,6 +205,7 @@ function stop(): void {
   session = null;
   localReplay = null;
   training = null;
+  cpu = null;
   playback = null;
   simPaused = false;
   snapshots = new Map();
@@ -216,6 +223,8 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       state = createState(m.seed);
       // Training edits state outside step(), so its stream would not replay faithfully: record only real matches.
       training = m.training ? new Training() : null;
+      // Seeded from the match seed so a versus-CPU replay steps back identically.
+      cpu = !m.training && m.cpu ? new Cpu(m.seed | 1, m.cpu) : null;
       localReplay = training ? null : { version: 1, seed: m.seed, characters: m.characters, stage: 0, inputDelay: 0, inputs: [] };
       inputs = [0, 0];
       latch[0].reset();
