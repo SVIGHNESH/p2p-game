@@ -46,3 +46,23 @@ test('render scale setting applies to the next fight', async ({ page }) => {
   const canvas = page.locator('[data-testid="arena"] canvas');
   expect(await canvas.evaluate((c) => (c as HTMLCanvasElement).width)).toBe(640);
 });
+
+test('sfx volume setting persists and the fight plays round-start sounds once', async ({ page }) => {
+  await openTitle(page);
+  await chooseMenu(page, MENU.settings);
+  const vol = page.getByTestId('sfx-volume');
+  await expect(vol).toHaveText('7');
+  await page.getByLabel('Decrease volume').click();
+  await expect(vol).toHaveText('6');
+  expect(await page.evaluate(() => localStorage.getItem('gamep2p.sfxVolume.v1'))).toBe('6');
+  await page.keyboard.press('Escape');
+  await openTitle(page);
+  await chooseMenu(page, MENU.local);
+  await expectFightStarted(page);
+  const arena = page.getByTestId('arena');
+  await expect(arena).toHaveAttribute('data-sfx', 'true');
+  // The round_start event fires once at the start of pre-round; nothing else sounds while both stand idle.
+  await expect(arena).toHaveAttribute('data-sfx-played', '1');
+  await page.waitForTimeout(1500);
+  await expect(arena).toHaveAttribute('data-sfx-played', '1');
+});

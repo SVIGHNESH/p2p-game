@@ -211,6 +211,11 @@ Screens:
    `F1` toggles the overlay during any fight and, outside training, saves the new value.
    Resolution scale (`gamep2p.renderScale.v1`, default `0` = auto) sets the Pixi renderer resolution for the 1280x720 logical view: auto follows `devicePixelRatio` capped at 2, otherwise one of 50 / 75 / 100 / 150 / 200 %.
    It is read when a fight mounts, so a change applies to the next fight; the arena host exposes `data-resolution` for tests.
+   Audio (`gamep2p.sfxVolume.v1`, integer 0..10, default 7, gain = (step/10)^2) sets the SFX volume; 0 mutes and skips synthesis.
+   SFX are synthesised with WebAudio (no assets) in `apps/web/src/audio/sfx.ts` for hit (heavy = damage >= 90), block, whiff, throw, KO, round start, jump, land and dash.
+   Rollback safety: each (frame, type, player) key plays at most once per match, so frames re-simulated after a rollback never repeat a sound; mispredicted sounds are not retracted.
+   The AudioContext is created lazily on the first sound, which is always after the menu key press that started the fight, so the autoplay policy never blocks it.
+   The arena host exposes `data-sfx` (enabled) and `data-sfx-played` (count) for tests.
 
 Rendering: 1280x720 logical, scaled to fit, 60 fps.
 

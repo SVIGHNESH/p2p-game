@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { INPUT_DELAY_MAX, INPUT_DELAY_MIN, RENDER_SCALES, loadInputDelay, loadRenderScale, loadShowHitboxes, renderScaleLabel, saveInputDelay, saveRenderScale, saveShowHitboxes, type RenderScale } from '../prefs.js';
+import { INPUT_DELAY_MAX, INPUT_DELAY_MIN, RENDER_SCALES, SFX_VOLUME_MAX, SFX_VOLUME_MIN, loadInputDelay, loadRenderScale, loadSfxVolume, loadShowHitboxes, renderScaleLabel, saveInputDelay, saveRenderScale, saveSfxVolume, saveShowHitboxes, type RenderScale } from '../prefs.js';
 import { ACTIONS, keyLabel, loadBindings, saveBindings, type Action, type Bindings } from '../input/bindings.js';
 
 /** Controls remapping: click a key cell, press the new key. Saved to localStorage. */
@@ -13,6 +13,8 @@ export function Settings({ back }: { back: () => void }) {
   const [scale, setScale] = useState<RenderScale>(loadRenderScale);
   const scaleIdx = RENDER_SCALES.indexOf(scale);
   const bumpScale = (d: number) => setScale(saveRenderScale(RENDER_SCALES[scaleIdx + d] ?? scale));
+  const [volume, setVolume] = useState<number>(loadSfxVolume);
+  const bumpVolume = (d: number) => setVolume(saveSfxVolume(volume + d));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -67,6 +69,17 @@ export function Settings({ back }: { back: () => void }) {
             <button aria-label="Decrease input delay" onClick={() => bumpDelay(-1)} disabled={delay <= INPUT_DELAY_MIN} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>-</kbd></button>
             <div className="display w-16 text-center text-4xl tabular-nums" data-testid="input-delay">{delay}</div>
             <button aria-label="Increase input delay" onClick={() => bumpDelay(1)} disabled={delay >= INPUT_DELAY_MAX} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>+</kbd></button>
+          </div>
+        </div>
+        <div className="mt-4 flex items-center gap-8 border-t border-white/10 pt-5">
+          <div>
+            <div className="display text-3xl text-gold">Audio</div>
+            <div className="text-xs uppercase tracking-[0.3em] text-mist">Sound effects volume · 0 mutes · applies to the next fight</div>
+          </div>
+          <div className="ml-auto flex items-center gap-3">
+            <button aria-label="Decrease volume" onClick={() => bumpVolume(-1)} disabled={volume <= SFX_VOLUME_MIN} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>-</kbd></button>
+            <div className="display w-16 text-center text-4xl tabular-nums" data-testid="sfx-volume">{volume}</div>
+            <button aria-label="Increase volume" onClick={() => bumpVolume(1)} disabled={volume >= SFX_VOLUME_MAX} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>+</kbd></button>
           </div>
         </div>
         <div className="mt-4 flex items-center gap-8 border-t border-white/10 pt-5">

@@ -63,3 +63,32 @@ export function resolveRenderScale(scale: RenderScale, dpr: number = typeof wind
 export function renderScaleLabel(scale: RenderScale): string {
   return scale === 0 ? 'AUTO' : `${Math.round(scale * 100)}%`;
 }
+
+const SFX_VOLUME_KEY = 'gamep2p.sfxVolume.v1';
+export const SFX_VOLUME_MIN = 0;
+export const SFX_VOLUME_MAX = 10;
+export const SFX_VOLUME_DEFAULT = 7;
+
+/** Integer 0..10 volume step; unparseable values become the default. */
+export function clampSfxVolume(v: unknown): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return SFX_VOLUME_DEFAULT;
+  return Math.min(SFX_VOLUME_MAX, Math.max(SFX_VOLUME_MIN, Math.round(n)));
+}
+
+export function loadSfxVolume(storage: Pick<Storage, 'getItem'> = localStorage): number {
+  const raw = storage.getItem(SFX_VOLUME_KEY);
+  return raw === null ? SFX_VOLUME_DEFAULT : clampSfxVolume(raw);
+}
+
+export function saveSfxVolume(v: number, storage: Pick<Storage, 'setItem'> = localStorage): number {
+  const s = clampSfxVolume(v);
+  storage.setItem(SFX_VOLUME_KEY, String(s));
+  return s;
+}
+
+/** Perceptual mapping of the 0..10 step to a linear gain. */
+export function sfxGain(step: number): number {
+  const s = clampSfxVolume(step);
+  return s === 0 ? 0 : Math.pow(s / SFX_VOLUME_MAX, 2);
+}

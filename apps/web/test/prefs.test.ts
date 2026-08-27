@@ -51,3 +51,17 @@ describe('render scale pref', () => {
     expect(renderScaleLabel(1.5)).toBe('150%');
   });
 });
+
+describe('sfx volume pref', () => {
+  it('defaults to 7, clamps to 0..10 and maps to a gain', async () => {
+    const { loadSfxVolume, saveSfxVolume, clampSfxVolume, sfxGain } = await import('../src/prefs.js');
+    const s = mem();
+    expect(loadSfxVolume(s)).toBe(7);
+    expect(clampSfxVolume('x')).toBe(7);
+    expect(saveSfxVolume(15, s)).toBe(10);
+    expect(loadSfxVolume(s)).toBe(10);
+    expect(sfxGain(0)).toBe(0);
+    expect(sfxGain(10)).toBe(1);
+    expect(sfxGain(5)).toBeCloseTo(0.25);
+  });
+});

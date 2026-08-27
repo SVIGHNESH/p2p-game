@@ -6,7 +6,8 @@ import type { OnlineStart } from './Lobby.js';
 import { DUMMY_MODES, type DummyMode, type NetStats } from '../worker/messages.js';
 import type { Replay } from '@gamep2p/netcode';
 import { stepSpeed } from '../replay.js';
-import { loadRenderScale, loadShowHitboxes, resolveRenderScale, saveShowHitboxes } from '../prefs.js';
+import { loadRenderScale, loadSfxVolume, loadShowHitboxes, resolveRenderScale, saveShowHitboxes, sfxGain } from '../prefs.js';
+import { Sfx } from '../audio/sfx.js';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
 
 interface Props { p1: CharacterId; p2: CharacterId; seed: number; training: boolean; online?: OnlineStart; /** Playback of a recorded stream instead of a live match. */ replay?: Replay; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
@@ -35,6 +36,9 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
   useEffect(() => {
     const el = host.current!;
     const arena = new Arena();
+    // Rollback-safe SFX: dedupes by (frame,type,player) so re-simulated frames never replay a sound.
+    const sfx = new Sfx(sfxGain(loadSfxVolume()));
+    el.dataset['sfx'] = String(sfx.volume > 0);
     arena.showBoxes = training || loadShowHitboxes();
     el.dataset['boxes'] = String(arena.showBoxes);
     const resolution = resolveRenderScale(loadRenderScale());
@@ -53,6 +57,8 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
       const handlers = {
         onFrame(state: Int32Array, events: Parameters<Arena['render']>[1]) {
           arena.render(state, events);
+          sfx.play(events);
+          el.dataset['sfxPlayed'] = String(sfx.played);
           const h = hudFrom(state);
           hudRef.current = h;
           setHud(h);
@@ -157,6 +163,7 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
       if (endTimer) clearTimeout(endTimer);
       if (el.dataset['inputTimer']) clearInterval(Number(el.dataset['inputTimer']));
       match?.stop();
+      sfx.destroy();
       if (match) arena.destroy();
     };
   }, [p1, p2, seed, training, online, replay, onEnd, onQuit]);
