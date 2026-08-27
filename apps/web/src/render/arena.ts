@@ -7,6 +7,7 @@ import { clampStage, STAGES, stageRng, type StageDef } from './stages.js';
 import { buildFor, poseFor, poseInputFromState, type Build, type Pt } from './pose.js';
 import { alphaFor, lerpPos, SNAP_DIST } from './interp.js';
 import { approach, cameraTarget, MIN_ZOOM } from './camera.js';
+import { shakeAdd, shakeInit, shakeStep } from './shake.js';
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
@@ -41,7 +42,8 @@ export class Arena {
   private readonly projectiles = new Graphics();
   private readonly banner: Text;
   private sparks: Spark[] = [];
-  private shake = 0;
+  /** Damped directional screen shake; offsets the camera transform. */
+  private readonly shake = shakeInit();
   private shakeX = 0;
   private shakeY = 0;
   /** Hitstop's momentary extra push-in, multiplied into the camera zoom. */
@@ -279,6 +281,11 @@ export class Arena {
     }
   }
 
+  /** Facing (+1 / -1) of the acting player, or +1 for global events. */
+  private facingOf(s: Int32Array, p: number): number {
+    return p === 0 || p === 1 ? (s[pbase(p as 0 | 1) + P_FACING]! >= 0 ? 1 : -1) : 1;
+  }
+
   private onEvent(e: SimEvent, s: Int32Array): void {
     const x = e.x / 64;
     const y = FLOOR - e.y / 64;
@@ -287,7 +294,8 @@ export class Arena {
       case 'hit': {
         const heavy = e.data >= 90;
         this.burst(x, y, heavy ? 28 : 14, heavy ? 0xffffff : col, heavy ? 9 : 6);
-        this.shake = Math.max(this.shake, heavy ? 14 : 5);
+        // Kick along the blow: the attacker's facing, with a little downward bias on heavies.
+        shakeAdd(this.shake, heavy ? 14 : 5, this.facingOf(s, e.player), heavy ? 0.35 : 0.2);
         break;
       }
       case 'block':
@@ -295,11 +303,11 @@ export class Arena {
         break;
       case 'throw':
         this.burst(x, y, 20, col, 7);
-        this.shake = Math.max(this.shake, 10);
+        shakeAdd(this.shake, 10, this.facingOf(s, e.player), 0.3);
         break;
       case 'ko':
         this.burst(x, y, 60, 0xffffff, 10);
-        this.shake = 26;
+        shakeAdd(this.shake, 26, 0, 1);
         this.flash = 1;
         this.showBanner('K.O.', 110);
         break;
@@ -376,12 +384,10 @@ export class Arena {
   /** Runs on the render ticker (display rate), independent of sim frames. */
   private cosmetic(): void {
     const dt = this.app.ticker.deltaTime;
-    // Screen shake decays; the offset rides on top of the camera transform.
-    if (this.shake > 0) {
-      this.shakeX = (Math.random() - 0.5) * this.shake;
-      this.shakeY = (Math.random() - 0.5) * this.shake * 0.6;
-      this.shake = Math.max(0, this.shake - dt * 1.2);
-    } else { this.shakeX = 0; this.shakeY = 0; }
+    // Screen shake decays in wall-clock time; the offset rides on top of the camera transform.
+    const off = shakeStep(this.shake, this.app.ticker.deltaMS);
+    this.shakeX = off.x;
+    this.shakeY = off.y;
     if (this.seenFrame) {
       this.simElapsed += this.app.ticker.deltaMS;
       this.interpolate(alphaFor(this.simElapsed));
