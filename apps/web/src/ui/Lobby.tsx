@@ -1,4 +1,5 @@
-import { loadInputDelay } from '../prefs.js';
+import { loadInputDelay, loadStage } from '../prefs.js';
+import { clampStage, STAGE_COUNT } from '../render/stages.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { decode, encode, MsgType } from '@gamep2p/protocol';
@@ -7,7 +8,7 @@ import { createRoom, inviteLink, roomFromHash, type RoomRef } from '../net/signa
 import { CHARACTER_IDS, type CharacterId } from '../match.js';
 import type { Screen } from './App.js';
 
-export interface OnlineStart { room: RoomRef; link: PeerLink; local: 0 | 1; p1: CharacterId; p2: CharacterId; seed: number; inputDelay: number }
+export interface OnlineStart { room: RoomRef; link: PeerLink; local: 0 | 1; p1: CharacterId; p2: CharacterId; seed: number; inputDelay: number; /** Cosmetic stage index; P1's Title pick wins. */ stage: number }
 
 interface Props { go: (s: Screen) => void; back: () => void; initialRoom: RoomRef | null }
 
@@ -30,11 +31,13 @@ export function Lobby({ go, back, initialRoom }: Props) {
   const [peerPick, setPeerPick] = useState<CharacterId | null>(null);
   const [ready, setReady] = useState(false);
   const [peerReady, setPeerReady] = useState(false);
+  const [peerStage, setPeerStage] = useState(0);
+  const myStage = useRef(loadStage(localStorage, STAGE_COUNT));
   const link = useRef<PeerLink | null>(null);
   const started = useRef(false);
   // Refs mirror state for the DataChannel handler, which is created once.
-  const st = useRef({ pick, peerPick, ready, peerReady, slot });
-  st.current = { pick, peerPick, ready, peerReady, slot };
+  const st = useRef({ pick, peerPick, ready, peerReady, slot, peerStage });
+  st.current = { pick, peerPick, ready, peerReady, slot, peerStage };
 
   const finish = useCallback((seed: number, inputDelay: number) => {
     if (started.current || !link.current || !room) return;
@@ -43,7 +46,9 @@ export function Lobby({ go, back, initialRoom }: Props) {
     const me = s.slot === 1 ? 0 : 1;
     const p1 = me === 0 ? s.pick : (s.peerPick ?? 'brak');
     const p2 = me === 1 ? s.pick : (s.peerPick ?? 'brak');
-    go({ name: 'online-fight', start: { room, link: link.current, local: me, p1, p2, seed, inputDelay } });
+    // The stage is P1's choice; P2 learned it from P1's SELECT.
+    const stage = me === 0 ? myStage.current : s.peerStage;
+    go({ name: 'online-fight', start: { room, link: link.current, local: me, p1, p2, seed, inputDelay, stage } });
   }, [go, room]);
 
   // Connect whenever we have a room.
@@ -57,7 +62,7 @@ export function Lobby({ go, back, initialRoom }: Props) {
       onError: setError,
       onData: (bytes) => {
         let m; try { m = decode(bytes); } catch { return; }
-        if (m.type === MsgType.SELECT) setPeerPick(CHARACTER_IDS[m.character] ?? 'kael');
+        if (m.type === MsgType.SELECT) { setPeerPick(CHARACTER_IDS[m.character] ?? 'kael'); setPeerStage(clampStage(m.stage)); }
         else if (m.type === MsgType.READY) setPeerReady(true);
         else if (m.type === MsgType.START) finish(m.seed, m.inputDelay);
         else if (m.type === MsgType.BYE) { setPeerReady(false); setPeerPick(null); }
@@ -70,14 +75,14 @@ export function Lobby({ go, back, initialRoom }: Props) {
 
   // Announce our pick whenever it changes while connected.
   useEffect(() => {
-    if (stage === 'connected') link.current?.send(encode({ type: MsgType.SELECT, character: CHARACTER_IDS.indexOf(pick), stage: 0 }));
+    if (stage === 'connected') link.current?.send(encode({ type: MsgType.SELECT, character: CHARACTER_IDS.indexOf(pick), stage: myStage.current }));
   }, [pick, stage]);
 
   // P1 starts the match once both are ready. Resend SELECT+READY briefly in case the peer missed one (channel is unreliable).
   useEffect(() => {
     if (stage !== 'connected' || !ready) return;
     const send = () => {
-      link.current?.send(encode({ type: MsgType.SELECT, character: CHARACTER_IDS.indexOf(pick), stage: 0 }));
+      link.current?.send(encode({ type: MsgType.SELECT, character: CHARACTER_IDS.indexOf(pick), stage: myStage.current }));
       link.current?.send(encode({ type: MsgType.READY }));
     };
     send();

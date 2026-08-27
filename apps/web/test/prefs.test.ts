@@ -65,3 +65,25 @@ describe('sfx volume pref', () => {
     expect(sfxGain(5)).toBeCloseTo(0.25);
   });
 });
+
+describe('stage pref', () => {
+  it('defaults to 0, rejects out-of-range values and round-trips', async () => {
+    const { loadStage, saveStage } = await import('../src/prefs.js');
+    const { clampStage, STAGE_COUNT, stageRng } = await import('../src/render/stages.js');
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } };
+    expect(loadStage(storage)).toBe(0);
+    expect(saveStage(2, storage)).toBe(2);
+    expect(loadStage(storage)).toBe(2);
+    store.set('gamep2p.stage.v1', '9');
+    expect(loadStage(storage)).toBe(0);
+    expect(STAGE_COUNT).toBe(3);
+    expect(clampStage(1)).toBe(1);
+    expect(clampStage(3)).toBe(0);
+    expect(clampStage(-1)).toBe(0);
+    expect(clampStage('x')).toBe(0);
+    // Deterministic silhouettes: same seed, same sequence.
+    const a = stageRng(7); const b = stageRng(7);
+    expect([a(), a(), a()]).toEqual([b(), b(), b()]);
+  });
+});

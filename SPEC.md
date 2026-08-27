@@ -203,7 +203,11 @@ Screens:
    Shows: signaling -> waiting for opponent -> connecting P2P -> connected (direct / relayed).
    Fighter pick and ready-up live on the same screen (v1 merges character select into the lobby); the opponent's pick and ready state update live.
 4. **Character select** - split grid, simultaneous pick, ready-up, portrait reveal.
-5. **Stage select** - 3 stages with parallax (milestone 3 may ship with 1, see risks).
+5. **Stage select** - 3 stages with parallax: Neon District, Ember Temple, Frost Summit (`src/render/stages.ts`).
+   Stages are cosmetic and procedural (no atlases): a banded sky gradient, a horizon glow and two or three silhouette layers (`towers` / `hills` / `pillars` / `stars`) drawn from a deterministic PRNG, each layer sliding against a camera that eases toward the fighters' midpoint by its `depth` (0 = pinned, 1 = moves with the floor).
+   v1 has no separate screen: the Title shows a stage card next to the fighter cards (`data-testid=stage-pick`, `data-stage`), a click cycles it and the index persists in `gamep2p.stage.v1`.
+   Local and Training use that pick; online the P1 (room creator) pick rides in `SELECT.stage` and P2 adopts it; replays store the index in `stage` and playback clamps out-of-range values to 0.
+   The arena host exposes `data-stage` (stage id) for tests; the sim never reads the stage.
 6. **Fight** - Pixi canvas + React HUD (health, round pips, timer, combo counter, input display in training).
    Online: only a "Disconnect" confirm; no pause.
 7. **Results** - winner / Desync state, rematch vote (both accept; status line shows the peer's vote), download replay (local and online), back to title.

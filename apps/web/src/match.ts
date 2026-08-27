@@ -58,14 +58,14 @@ export class LocalMatch {
   private fallback: ReturnType<typeof setInterval> | null = null;
   private lastSent: [number, number] = [-1, -1];
 
-  constructor(p1: CharacterId, p2: CharacterId, seed: number, private readonly h: MatchHandlers, training = false) {
+  constructor(p1: CharacterId, p2: CharacterId, seed: number, private readonly h: MatchHandlers, training = false, private readonly stage = 0) {
     this.chars = [parseCharacter(CHARACTERS[p1]), parseCharacter(CHARACTERS[p2])];
     this.poller = new InputPoller(loadBindings());
     this.worker = new Worker(new URL('./worker/sim.worker.ts', import.meta.url), { type: 'module' });
     this.worker.onmessage = (ev: MessageEvent<FromWorker>) => {
       const m = ev.data;
       if (m.type === 'frame') h.onFrame(m.state, m.events);
-      else if (m.type === 'replay') this.replayWaiters.splice(0).forEach((w) => w(m.replay));
+      else if (m.type === 'replay') this.replayWaiters.splice(0).forEach((w) => w({ ...m.replay, stage: this.stage }));
       else if (m.type === 'error') h.onError(m.message);
     };
     this.post({ type: 'start', seed, chars: [CHARACTERS[p1], CHARACTERS[p2]], characters: [CHARACTER_IDS.indexOf(p1), CHARACTER_IDS.indexOf(p2)], training });
@@ -158,7 +158,7 @@ export class OnlineMatch {
 
   constructor(
     p1: CharacterId, p2: CharacterId, seed: number, inputDelay: number,
-    readonly local: 0 | 1, private readonly link: PeerLink, private readonly h: OnlineMatchHandlers,
+    readonly local: 0 | 1, private readonly link: PeerLink, private readonly h: OnlineMatchHandlers, private readonly stage = 0,
   ) {
     this.chars = [parseCharacter(CHARACTERS[p1]), parseCharacter(CHARACTERS[p2])];
     this.poller = new InputPoller(loadBindings());
@@ -169,7 +169,7 @@ export class OnlineMatch {
       else if (m.type === 'send') { const dc = this.gameChannel; if (dc?.readyState === 'open') dc.send(m.bytes as Uint8Array<ArrayBuffer>); }
       else if (m.type === 'stats') h.onStats(m.stats);
       else if (m.type === 'closed') h.onPeerLeft();
-      else if (m.type === 'replay') this.replayWaiters.splice(0).forEach((w) => w(m.replay));
+      else if (m.type === 'replay') this.replayWaiters.splice(0).forEach((w) => w({ ...m.replay, stage: this.stage }));
       else if (m.type === 'error') h.onError(m.message);
     };
     this.worker.postMessage({

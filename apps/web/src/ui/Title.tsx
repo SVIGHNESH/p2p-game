@@ -4,6 +4,8 @@ import type { Screen } from './App.js';
 import { useMenu } from './useMenu.js';
 import { CHARACTER_IDS, type CharacterId } from '../match.js';
 import { pickReplayFile, replayCharacters } from '../replay.js';
+import { loadStage, saveStage } from '../prefs.js';
+import { STAGE_COUNT, STAGES } from '../render/stages.js';
 
 const ITEMS = [
   { label: 'Local Versus', hint: 'Two players, one keyboard or two pads' },
@@ -16,10 +18,12 @@ const ITEMS = [
 export function Title({ go }: { go: (s: Screen) => void }) {
   const [pick, setPick] = useState<[CharacterId, CharacterId]>(['kael', 'brak']);
   const [replayError, setReplayError] = useState<string | null>(null);
+  const [stage, setStage] = useState(() => loadStage(localStorage, STAGE_COUNT));
+  const cycleStage = () => setStage((s) => saveStage((s + 1) % STAGE_COUNT));
   const onSelect = useCallback((i: number) => {
     const seed = (Math.random() * 0xffffffff) >>> 0;
-    if (i === 0) go({ name: 'fight', p1: pick[0], p2: pick[1], seed, training: false });
-    else if (i === 1) go({ name: 'fight', p1: pick[0], p2: pick[1], seed, training: true });
+    if (i === 0) go({ name: 'fight', p1: pick[0], p2: pick[1], seed, stage, training: false });
+    else if (i === 1) go({ name: 'fight', p1: pick[0], p2: pick[1], seed, stage, training: true });
     else if (i === 2) go({ name: 'lobby' });
     else if (i === 3) {
       setReplayError(null);
@@ -30,7 +34,7 @@ export function Title({ go }: { go: (s: Screen) => void }) {
       }, (e: unknown) => setReplayError(`Could not load replay: ${e instanceof Error ? e.message : String(e)}`));
     }
     else if (i === 4) go({ name: 'settings' });
-  }, [go, pick]);
+  }, [go, pick, stage]);
   const [index] = useMenu(ITEMS.length, onSelect);
 
   const cycle = (p: 0 | 1) => setPick((cur) => {
@@ -70,12 +74,13 @@ export function Title({ go }: { go: (s: Screen) => void }) {
             <PickCard p={0} id={pick[0]} onClick={() => cycle(0)} />
             <div className="display self-center text-5xl text-gold">VS</div>
             <PickCard p={1} id={pick[1]} onClick={() => cycle(1)} />
+            <StageCard index={stage} onClick={cycleStage} />
           </motion.div>
         </div>
 
         <div className="flex justify-between text-xs uppercase tracking-widest text-mist">
           {replayError && <span data-testid="replay-error" className="absolute bottom-[12vh] left-[8vw] text-p1">{replayError}</span>}
-          <span><kbd>W</kbd> <kbd>S</kbd> navigate · <kbd>Enter</kbd> confirm · click a portrait to swap fighter</span>
+          <span><kbd>W</kbd> <kbd>S</kbd> navigate · <kbd>Enter</kbd> confirm · click a fighter or the stage to change it</span>
           <span>P1 WASD + UIJK · P2 Arrows + Numpad 4/5/1/2</span>
         </div>
       </div>
@@ -94,6 +99,24 @@ function PickCard({ p, id, onClick }: { p: 0 | 1; id: CharacterId; onClick: () =
       <div className="absolute inset-x-3 bottom-3">
         <div className="display text-4xl uppercase leading-none text-white">{id}</div>
         <div className="text-[10px] uppercase tracking-widest text-mist">{id === 'kael' ? 'rushdown' : 'grappler'}</div>
+      </div>
+    </button>
+  );
+}
+
+/** Stage picker: a miniature of the stage's sky and horizon, cycled on click. */
+function StageCard({ index, onClick }: { index: number; onClick: () => void }) {
+  const st = STAGES[index]!;
+  const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+  return (
+    <button onClick={onClick} data-testid="stage-pick" data-stage={st.id} aria-label={`Stage: ${st.name}`}
+      className="group relative ml-4 h-44 w-36 overflow-hidden border-2 border-gold/60 bg-ink-2/80 text-left transition-transform hover:-translate-y-1">
+      <div className="absolute inset-0" style={{ background: `linear-gradient(${hex(st.skyTop)}, ${hex(st.skyBottom)} 58%, ${hex(st.floor)} 58%)` }} />
+      <div className="absolute inset-x-0 h-px" style={{ top: '58%', background: hex(st.horizon), boxShadow: `0 0 12px ${hex(st.horizon)}` }} />
+      <div className="absolute left-3 top-3 display text-sm text-gold">STAGE</div>
+      <div className="absolute inset-x-3 bottom-3">
+        <div className="display text-xl uppercase leading-none text-white">{st.name}</div>
+        <div className="text-[10px] uppercase tracking-widest text-mist">{index + 1} / {STAGE_COUNT}</div>
       </div>
     </button>
   );

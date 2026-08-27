@@ -10,11 +10,12 @@ import { Lobby, type OnlineStart } from './Lobby.js';
 import { roomFromHash } from '../net/signaling.js';
 import type { Replay } from '@gamep2p/netcode';
 import { downloadReplay } from '../replay.js';
+import { clampStage } from '../render/stages.js';
 
 export type Screen =
   | { name: 'title' }
-  | { name: 'fight'; p1: CharacterId; p2: CharacterId; seed: number; training: boolean }
-  | { name: 'results'; winner: number; p1: CharacterId; p2: CharacterId; seed: number; training: boolean; replay: Replay | null }
+  | { name: 'fight'; p1: CharacterId; p2: CharacterId; seed: number; stage: number; training: boolean }
+  | { name: 'results'; winner: number; p1: CharacterId; p2: CharacterId; seed: number; stage: number; training: boolean; replay: Replay | null }
   | { name: 'lobby' }
   | { name: 'online-fight'; start: OnlineStart }
   | { name: 'online-results'; winner: number; start: OnlineStart; reason: string | null; replay: Replay | null }
@@ -39,7 +40,7 @@ export function App() {
           {screen.name === 'lobby' && <Lobby go={setScreen} back={() => setScreen({ name: 'title' })} initialRoom={roomFromHash(location.hash)} />}
           {screen.name === 'online-fight' && (
             <Fight
-              p1={screen.start.p1} p2={screen.start.p2} seed={screen.start.seed} training={false} online={screen.start}
+              p1={screen.start.p1} p2={screen.start.p2} seed={screen.start.seed} stage={screen.start.stage} training={false} online={screen.start}
               onEnd={(winner, replay, reason) => setScreen({ name: 'online-results', winner, start: screen.start, reason: reason ?? null, replay })}
               onQuit={() => { screen.start.link.close(); history.replaceState(null, '', location.pathname); setScreen({ name: 'title' }); }}
             />
@@ -55,7 +56,7 @@ export function App() {
           {screen.name === 'settings' && <Settings back={() => setScreen({ name: 'title' })} />}
           {screen.name === 'replay' && (
             <Fight
-              p1={screen.p1} p2={screen.p2} seed={screen.replay.seed} training={false} replay={screen.replay}
+              p1={screen.p1} p2={screen.p2} seed={screen.replay.seed} stage={clampStage(screen.replay.stage)} training={false} replay={screen.replay}
               onEnd={(winner, _replay, reason) => setScreen({ name: 'replay-results', winner, p1: screen.p1, p2: screen.p2, reason: reason ?? 'replay' })}
               onQuit={() => setScreen({ name: 'title' })}
             />
@@ -65,8 +66,8 @@ export function App() {
           )}
           {screen.name === 'fight' && (
             <Fight
-              p1={screen.p1} p2={screen.p2} seed={screen.seed} training={screen.training}
-              onEnd={(winner, replay) => setScreen({ name: 'results', winner, p1: screen.p1, p2: screen.p2, seed: screen.seed, training: screen.training, replay })}
+              p1={screen.p1} p2={screen.p2} seed={screen.seed} stage={screen.stage} training={screen.training}
+              onEnd={(winner, replay) => setScreen({ name: 'results', winner, p1: screen.p1, p2: screen.p2, seed: screen.seed, stage: screen.stage, training: screen.training, replay })}
               onQuit={() => setScreen({ name: 'title' })}
             />
           )}
@@ -74,7 +75,7 @@ export function App() {
             <Results
               winner={screen.winner} p1={screen.p1} p2={screen.p2}
               download={screen.replay ? () => downloadReplay(screen.replay!) : null}
-              rematch={() => setScreen({ name: 'fight', p1: screen.p1, p2: screen.p2, seed: (Math.random() * 0xffffffff) >>> 0, training: screen.training })}
+              rematch={() => setScreen({ name: 'fight', p1: screen.p1, p2: screen.p2, seed: (Math.random() * 0xffffffff) >>> 0, stage: screen.stage, training: screen.training })}
               back={() => setScreen({ name: 'title' })}
             />
           )}

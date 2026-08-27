@@ -10,13 +10,13 @@ import { loadRenderScale, loadSfxVolume, loadShowHitboxes, resolveRenderScale, s
 import { Sfx } from '../audio/sfx.js';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
 
-interface Props { p1: CharacterId; p2: CharacterId; seed: number; training: boolean; online?: OnlineStart; /** Playback of a recorded stream instead of a live match. */ replay?: Replay; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
+interface Props { p1: CharacterId; p2: CharacterId; seed: number; /** Cosmetic stage index (see render/stages.ts). */ stage: number; training: boolean; online?: OnlineStart; /** Playback of a recorded stream instead of a live match. */ replay?: Replay; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
 
 const PHASE_MATCH_END = 3;
 /** Shift+Left/Right seek distance during playback (5 s). */
 const SEEK_FRAMES = 300;
 
-export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }: Props) {
+export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, onQuit }: Props) {
   const [stats, setStats] = useState<NetStats | null>(null);
   const [confirmQuit, setConfirmQuit] = useState(false);
   const [bridged, setBridged] = useState(false);
@@ -39,6 +39,8 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
     // Rollback-safe SFX: dedupes by (frame,type,player) so re-simulated frames never replay a sound.
     const sfx = new Sfx(sfxGain(loadSfxVolume()));
     el.dataset['sfx'] = String(sfx.volume > 0);
+    arena.setStage(stage);
+    el.dataset['stage'] = arena.stageId;
     arena.showBoxes = training || loadShowHitboxes();
     el.dataset['boxes'] = String(arena.showBoxes);
     const resolution = resolveRenderScale(loadRenderScale());
@@ -88,10 +90,10 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
       if (replay) {
         match = new ReplayMatch(replay, handlers);
       } else if (online) {
-        match = new OnlineMatch(p1, p2, seed, online.inputDelay, online.local, online.link, handlers);
+        match = new OnlineMatch(p1, p2, seed, online.inputDelay, online.local, online.link, handlers, stage);
         setBridged(match.bridged);
       } else {
-        match = new LocalMatch(p1, p2, seed, handlers, training);
+        match = new LocalMatch(p1, p2, seed, handlers, training, stage);
       }
       arena.setCharacters(match.chars);
       match.start();
@@ -166,7 +168,7 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
       sfx.destroy();
       if (match) arena.destroy();
     };
-  }, [p1, p2, seed, training, online, replay, onEnd, onQuit]);
+  }, [p1, p2, seed, stage, training, online, replay, onEnd, onQuit]);
 
   return (
     <div className="flex h-full w-full items-center justify-center bg-black">

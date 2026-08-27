@@ -92,3 +92,16 @@ export function sfxGain(step: number): number {
   const s = clampSfxVolume(step);
   return s === 0 ? 0 : Math.pow(s / SFX_VOLUME_MAX, 2);
 }
+
+const STAGE_KEY = 'gamep2p.stage.v1';
+
+/** Last chosen stage index (Title picker); P1's value is used online. Out-of-range values fall back to 0. */
+export function loadStage(storage: Pick<Storage, 'getItem'> = localStorage, count = 3): number {
+  const n = Number(storage.getItem(STAGE_KEY));
+  return Number.isInteger(n) && n >= 0 && n < count ? n : 0;
+}
+
+export function saveStage(v: number, storage: Pick<Storage, 'setItem'> = localStorage): number {
+  storage.setItem(STAGE_KEY, String(v));
+  return v;
+}

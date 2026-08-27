@@ -66,3 +66,15 @@ test('sfx volume setting persists and the fight plays round-start sounds once', 
   await page.waitForTimeout(1500);
   await expect(arena).toHaveAttribute('data-sfx-played', '1');
 });
+
+test('stage picker cycles, persists and applies to the fight', async ({ page }) => {
+  await openTitle(page);
+  const card = page.getByTestId('stage-pick');
+  await expect(card).toHaveAttribute('data-stage', 'neon-district');
+  await card.click();
+  await expect(card).toHaveAttribute('data-stage', 'ember-temple');
+  expect(await page.evaluate(() => localStorage.getItem('gamep2p.stage.v1'))).toBe('1');
+  await page.keyboard.press('Enter');
+  await expectFightStarted(page);
+  await expect(page.getByTestId('arena')).toHaveAttribute('data-stage', 'ember-temple');
+});

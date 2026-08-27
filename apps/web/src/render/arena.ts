@@ -3,6 +3,7 @@ import {
   activeHitbox, hurtbox, MAX_PROJ, P_CROUCH, P_FACING, P_HITSTUN, P_BLOCKSTUN, P_KNOCKDOWN, P_STATE, P_X, P_Y,
   PR_ACTIVE, PR_X, PR_Y, PR_OWNER, PROJ_BASE, PROJ_SIZE, S_HITSTOP, S_PHASE, S_SUDDEN, pbase, type Character, type SimEvent,
 } from '@gamep2p/sim';
+import { clampStage, STAGES, stageRng, type StageDef } from './stages.js';
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
@@ -20,7 +21,12 @@ export class Arena {
   readonly app = new Application();
   private readonly world = new Container();
   private readonly bg = new Graphics();
+  private readonly parallax = new Container();
+  private readonly layers: Graphics[] = [];
   private readonly floor = new Graphics();
+  private stageDef: StageDef = STAGES[0]!;
+  /** Camera x in world units; the parallax layers slide against it. */
+  private camX = VIEW_W / 2;
   private readonly fighters = [new Graphics(), new Graphics()];
   private readonly boxes = new Graphics();
   private readonly fx = new Graphics();
@@ -45,7 +51,7 @@ export class Arena {
     await this.app.init({ width: VIEW_W, height: VIEW_H, background: 0x0b0d12, antialias: true, resolution, autoDensity: true });
     host.appendChild(this.app.canvas);
     this.drawBackground();
-    this.world.addChild(this.bg, this.floor, this.projectiles, this.fighters[0]!, this.fighters[1]!, this.boxes, this.fx);
+    this.world.addChild(this.bg, this.parallax, this.floor, this.projectiles, this.fighters[0]!, this.fighters[1]!, this.boxes, this.fx);
     this.app.stage.addChild(this.world, this.banner);
     this.app.ticker.add(() => this.cosmetic());
   }
@@ -54,23 +60,68 @@ export class Arena {
     this.chars = chars;
   }
 
+  /** Pick the cosmetic stage; safe to call before or after init(). */
+  setStage(index: number): void {
+    this.stageDef = STAGES[clampStage(index)]!;
+    if (this.app.renderer) this.drawBackground();
+  }
+
+  get stageId(): string {
+    return this.stageDef.id;
+  }
+
   destroy(): void {
     this.app.destroy(true, { children: true });
   }
 
   private drawBackground(): void {
+    const st = this.stageDef;
     const g = this.bg;
     g.clear();
-    // Layered arena: vertical bands to suggest depth, a hot horizon line, and floor grid.
-    g.rect(0, 0, VIEW_W, VIEW_H).fill({ color: 0x0b0d12 });
-    for (let i = 0; i < 14; i++) {
-      const a = 0.025 + (i % 3) * 0.01;
-      g.rect(i * 100 - 60, 0, 60, FLOOR).fill({ color: 0xffffff, alpha: a });
+    // Sky: banded vertical gradient, then a horizon glow that the silhouettes sit against.
+    const bands = 24;
+    for (let i = 0; i < bands; i++) {
+      const t = i / (bands - 1);
+      g.rect(0, (FLOOR * i) / bands, VIEW_W, FLOOR / bands + 1).fill({ color: lerpColor(st.skyTop, st.skyBottom, t) });
     }
-    g.rect(0, FLOOR - 220, VIEW_W, 220).fill({ color: 0x141826, alpha: 0.9 });
-    g.rect(0, FLOOR - 2, VIEW_W, 4).fill({ color: GOLD, alpha: 0.9 });
+    for (let i = 0; i < 6; i++) g.rect(0, FLOOR - 160 + i * 26, VIEW_W, 26).fill({ color: st.horizon, alpha: 0.03 + i * 0.02 });
+    // Parallax silhouettes, drawn wider than the view so they can slide with the camera.
+    for (const l of this.layers) l.destroy();
+    this.layers.length = 0;
+    st.layers.forEach((layer, li) => {
+      const lg = new Graphics();
+      const rng = stageRng(li + 1 + st.id.length * 31);
+      const span = VIEW_W * 2;
+      if (layer.shapes === 'stars') {
+        for (let i = 0; i < 90; i++) lg.circle(-span / 2 + rng() * span * 2, rng() * (FLOOR - 200), 0.8 + rng() * 1.6).fill({ color: layer.color, alpha: layer.alpha * (0.4 + rng() * 0.6) });
+      } else if (layer.shapes === 'towers') {
+        for (let x = -span / 2; x < span * 1.5; x += 30 + rng() * 60) {
+          const h = 80 + rng() * (120 + layer.depth * 300);
+          const w = 40 + rng() * 70;
+          lg.rect(x, FLOOR - h, w, h).fill({ color: layer.color, alpha: layer.alpha });
+          for (let wy = FLOOR - h + 12; wy < FLOOR - 20; wy += 18) for (let wx = x + 8; wx < x + w - 10; wx += 14) if (rng() < 0.35) lg.rect(wx, wy, 5, 8).fill({ color: st.horizon, alpha: 0.35 * layer.alpha });
+        }
+      } else if (layer.shapes === 'hills') {
+        lg.moveTo(-span / 2, FLOOR);
+        for (let x = -span / 2; x <= span * 1.5; x += 60) lg.lineTo(x, FLOOR - 60 - rng() * (100 + layer.depth * 260));
+        lg.lineTo(span * 1.5, FLOOR).closePath().fill({ color: layer.color, alpha: layer.alpha });
+      } else {
+        for (let x = -span / 2; x < span * 1.5; x += 160 + rng() * 120) {
+          const w = 30 + layer.depth * 40;
+          const h = 220 + layer.depth * 320;
+          lg.rect(x, FLOOR - h, w, h).fill({ color: layer.color, alpha: layer.alpha });
+          lg.rect(x - 10, FLOOR - h - 14, w + 20, 14).fill({ color: layer.color, alpha: layer.alpha });
+          lg.rect(x - 6, FLOOR - 16, w + 12, 16).fill({ color: layer.color, alpha: layer.alpha });
+        }
+      }
+      this.layers.push(lg);
+      this.parallax.addChild(lg);
+    });
+    this.updateParallax();
     const f = this.floor;
-    f.rect(0, FLOOR, VIEW_W, VIEW_H - FLOOR).fill({ color: 0x070910 });
+    f.clear();
+    f.rect(0, FLOOR - 2, VIEW_W, 4).fill({ color: st.floorLine, alpha: 0.9 });
+    f.rect(0, FLOOR, VIEW_W, VIEW_H - FLOOR).fill({ color: st.floor });
     for (let x = -VIEW_W; x < VIEW_W * 2; x += 80) {
       f.moveTo(x, FLOOR).lineTo(x - 120, VIEW_H).stroke({ color: 0xffffff, alpha: 0.05, width: 1 });
     }
@@ -80,10 +131,23 @@ export class Arena {
     f.rect(VIEW_W - 42, FLOOR - 80, 4, 80).fill({ color: 0xffffff, alpha: 0.08 });
   }
 
+  /** Slide each silhouette layer against the camera by its depth; nearer layers move more. */
+  private updateParallax(): void {
+    const dx = this.camX - VIEW_W / 2;
+    this.stageDef.layers.forEach((layer, i) => {
+      const lg = this.layers[i];
+      if (lg) lg.position.x = -dx * layer.depth;
+    });
+  }
+
   /** Called once per simulated frame with the state copy and that frame's events. */
   render(s: Int32Array, events: SimEvent[]): void {
     if (!this.chars) return;
     for (const e of events) this.onEvent(e, s);
+    // Camera follows the midpoint of the fighters; only the parallax backdrop reacts (the view itself is fixed).
+    const mid = (s[pbase(0) + P_X]! + s[pbase(1) + P_X]!) / 128;
+    this.camX += (mid - this.camX) * 0.15;
+    this.updateParallax();
     this.lastFrame = s[0]!;
     this.projectiles.clear();
     for (let i = 0; i < MAX_PROJ; i++) {
@@ -248,4 +312,9 @@ export class Arena {
       if (this.bannerT <= 0) this.banner.visible = false;
     }
   }
+}
+
+function lerpColor(a: number, b: number, t: number): number {
+  const ch = (sh: number) => Math.round(((a >> sh) & 0xff) + (((b >> sh) & 0xff) - ((a >> sh) & 0xff)) * t);
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
