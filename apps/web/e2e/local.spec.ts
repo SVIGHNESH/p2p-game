@@ -135,3 +135,46 @@ test('the loading screen runs the boot checks and hands off to the title', async
   await expect(loading).toHaveCount(0);
   await page.screenshot({ path: 'test-results/title-after-boot.png' });
 });
+
+test('gamepads drive the title menu and character select (pad 0 = P1, pad 1 = P2)', async ({ page }) => {
+  // Fake navigator.getGamepads: window.__pads holds per-slot { buttons: number[], axes } set by the test.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __pads: { buttons: number[]; axes: number[] }[] };
+    w.__pads = [];
+    Object.defineProperty(navigator, 'getGamepads', {
+      configurable: true,
+      value: () => w.__pads.map((p) => p && ({
+        buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: p.buttons.includes(i), touched: false, value: 0 })),
+        axes: p.axes, index: 0, id: 'fake', connected: true, mapping: 'standard', timestamp: 0,
+      })),
+    });
+  });
+  const press = async (slot: number, buttons: number[], axes: number[] = [0, 0]) => {
+    await page.evaluate(([slot, buttons, axes]) => {
+      const w = window as unknown as { __pads: { buttons: number[]; axes: number[] }[] };
+      w.__pads[slot] = { buttons, axes };
+    }, [slot, buttons, axes] as const);
+    await page.waitForTimeout(120);
+    await page.evaluate((slot) => { (window as unknown as { __pads: unknown[] }).__pads[slot] = { buttons: [], axes: [0, 0] }; }, slot);
+    await page.waitForTimeout(120);
+  };
+  await openTitle(page);
+  await press(0, [13]); // dpad down -> Training
+  await press(0, [0]); // A -> confirm
+  const sel = page.getByTestId('select');
+  await expect(sel).toBeVisible();
+  await expect(sel).toHaveAttribute('data-training', '1');
+  await press(0, [], [0.9, 0]); // P1 stick right
+  await expect(sel).toHaveAttribute('data-cursor', '11');
+  await press(0, [0]); // P1 locks in
+  await expect(sel).toHaveAttribute('data-ready', '10');
+  await press(0, [1]); // B unlocks P1
+  await expect(sel).toHaveAttribute('data-ready', '00');
+  await press(1, [14]); // pad 1 dpad left moves the dummy
+  await expect(sel).toHaveAttribute('data-cursor', '10');
+  await press(0, [2]); // X locks P1
+  await press(0, [0]); // in training, pad 0 now locks the dummy
+  await expect(page.getByTestId('reveal')).toBeVisible();
+  await expectFightStarted(page);
+  await expect(page.getByTestId('arena')).toHaveAttribute('data-p1', 'brak');
+});

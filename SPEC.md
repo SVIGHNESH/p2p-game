@@ -146,7 +146,9 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
 
 - Keyboard and Gamepad API are **polled** once per tick into a u16 bitmask; the Worker receives the bitmask via `postMessage`.
   Event-driven input drops presses between frames.
-- Gamepad-first menu navigation.
+- Gamepad-first menu navigation (`src/input/padNav.ts`): menus poll `navigator.getGamepads()` every 50 ms through `PadEdges`, which reports rising edges only, so a held button fires once.
+  Standard mapping for menus: dpad or left stick = move, `A`/`X` = confirm, `B`/`Y` = back; the Title and Results menus accept any pad, character select uses pad 0 for P1 and pad 1 for P2.
+  Edge state must live outside React re-renders (a ref), otherwise a re-registered poller sees a held button as a new press.
 - Sampling rule: the main thread keeps a held-key set from `keydown`/`keyup` (`KeyboardEvent.code`, so layouts do not matter) and samples it plus `navigator.getGamepads()` on every animation frame, posting `{p1, p2}` only when a mask changes.
   A 16 ms `setInterval` keeps sampling while `requestAnimationFrame` is paused in a hidden tab.
 - Default keyboard: P1 `WASD` + `UIJK`, P2 arrows + numpad `4/5/1/2`.
@@ -208,12 +210,13 @@ Screens:
    Fighter pick and ready-up live on the same screen (v1 merges character select into the lobby); the opponent's pick and ready state update live.
 4. **Character select** (`src/ui/CharacterSelect.tsx`) - Local Versus and Training go through it; online keeps the merged lobby pick.
    One shared grid, two cursors at once: P1 moves with `A`/`D`, locks in with `U`/`J` (or Enter/Space) and unlocks with `I`/`K`; P2 moves with the arrows, locks with `Numpad4`/`Numpad5`/`NumpadEnter` and unlocks with `Numpad1`/`Numpad2`.
+   Gamepads: pad 0 moves P1 with dpad/stick left-right, locks with `A`/`X`, and `B`/`Y` unlocks or backs out like `Esc`; pad 1 does the same for P2 (in training pad 0 drives the dummy after P1 locks, like the keys).
    Clicking a cell moves P1's cursor (right-click moves P2's) and each side panel has a LOCK IN button.
    A locked cursor ignores movement; `Esc` unlocks the most recently locked side, or returns to the Title when nothing is locked.
    Training: once P1 has locked in, the P1 keys drive the dummy's (P2) cursor and lock.
    When both sides are locked a portrait reveal (names slam in from each side, VS in the middle) holds for `REVEAL_MS` (1400 ms), then the fight mounts with a fresh seed and the Title's stage pick.
    Side panels show name, archetype, tagline and speed/power/range bars from `src/ui/fighters.ts` (presentation only; the sim reads the character JSON).
-   Test hooks: the screen root `data-testid=select` carries `data-ready` (`"10"` = P1 locked only), `panel-p1`/`panel-p2` carry `data-fighter` and `data-ready`, the reveal overlay is `data-testid=reveal`, and the fight's arena host exposes `data-p1`/`data-p2`.
+   Test hooks: the screen root `data-testid=select` carries `data-ready` (`"10"` = P1 locked only), `data-cursor` (P1 and P2 grid indices) and `data-training`, `panel-p1`/`panel-p2` carry `data-fighter` and `data-ready`, the reveal overlay is `data-testid=reveal`, and the fight's arena host exposes `data-p1`/`data-p2`.
 5. **Stage select** - 3 stages with parallax: Neon District, Ember Temple, Frost Summit (`src/render/stages.ts`).
    Stages are cosmetic and procedural (no atlases): a banded sky gradient, a horizon glow and two or three silhouette layers (`towers` / `hills` / `pillars` / `stars`) drawn from a deterministic PRNG, each layer sliding against a camera that eases toward the fighters' midpoint by its `depth` (0 = pinned, 1 = moves with the floor).
    v1 has no separate screen: the Title shows a stage card next to the fighter cards (`data-testid=stage-pick`, `data-stage`), a click cycles it and the index persists in `gamep2p.stage.v1`.

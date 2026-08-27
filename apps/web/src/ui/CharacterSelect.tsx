@@ -5,6 +5,7 @@ import { CHARACTER_IDS, type CharacterId } from '../match.js';
 import { FIGHTERS } from './fighters.js';
 import { loadStage } from '../prefs.js';
 import { STAGE_COUNT } from '../render/stages.js';
+import { NAV, pollPads } from '../input/padNav.js';
 
 /** Frames the VS reveal stays up before the fight mounts. */
 export const REVEAL_MS = 1400;
@@ -31,15 +32,17 @@ export function CharacterSelect({ training, go, back }: { training: boolean; go:
       return n;
     });
     const lock = (p: 0 | 1, v: boolean) => setReady((r) => { const n = [...r] as [boolean, boolean]; n[p] = v; return n; });
-    const onKey = (e: KeyboardEvent) => {
+    // Training: after P1 locks in, the same keys/pad pick the dummy.
+    const p1Target = (): 0 | 1 => (training && st.current.ready[0] ? 1 : 0);
+    const escape = () => {
       const { ready } = st.current;
-      // Training: after P1 locks in, the same keys pick the dummy.
-      const p1Target: 0 | 1 = training && ready[0] ? 1 : 0;
-      if (e.code === 'Escape') {
-        if (ready[1] && (!training || p1Target === 1)) lock(1, false);
-        else if (ready[0]) lock(0, false);
-        else back();
-      }
+      if (ready[1] && (!training || p1Target() === 1)) lock(1, false);
+      else if (ready[0]) lock(0, false);
+      else back();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const p1Target: 0 | 1 = (training && st.current.ready[0] ? 1 : 0);
+      if (e.code === 'Escape') escape();
       else if (P1_LEFT.includes(e.code)) move(p1Target, -1);
       else if (P1_RIGHT.includes(e.code)) move(p1Target, 1);
       else if (P1_OK.includes(e.code)) lock(p1Target, true);
@@ -52,7 +55,19 @@ export function CharacterSelect({ training, go, back }: { training: boolean; go:
       e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // Gamepads: pad 0 drives P1 (or the dummy in training), pad 1 drives P2. B/Y unlocks or backs out.
+    const stop = pollPads((pads) => {
+      const p0 = pads[0] ?? 0, p1 = pads[1] ?? 0;
+      if (p0 & NAV.left) move(p1Target(), -1);
+      if (p0 & NAV.right) move(p1Target(), 1);
+      if (p0 & NAV.ok) lock(p1Target(), true);
+      if (p0 & NAV.back) escape();
+      if (p1 & NAV.left) move(1, -1);
+      if (p1 & NAV.right) move(1, 1);
+      if (p1 & NAV.ok) lock(1, true);
+      if (p1 & NAV.back) { if (st.current.ready[1]) lock(1, false); else escape(); }
+    });
+    return () => { window.removeEventListener('keydown', onKey); stop(); };
   }, [training, back]);
 
   // Both locked: hold the reveal, then start.
@@ -72,7 +87,7 @@ export function CharacterSelect({ training, go, back }: { training: boolean; go:
   const toggle = (p: 0 | 1) => setReady((r) => { const n = [...r] as [boolean, boolean]; n[p] = !r[p]; return n; });
 
   return (
-    <div className="title-bg relative h-full w-full overflow-hidden" data-testid="select" data-ready={`${ready[0] ? 1 : 0}${ready[1] ? 1 : 0}`}>
+    <div className="title-bg relative h-full w-full overflow-hidden" data-testid="select" data-ready={`${ready[0] ? 1 : 0}${ready[1] ? 1 : 0}`} data-cursor={`${cursor[0]}${cursor[1]}`} data-training={training ? 1 : 0}>
       <div className="scanlines absolute inset-0 opacity-70" />
       <motion.div className="absolute inset-y-0 left-0 w-1/2 bg-p1/10" style={{ clipPath: 'polygon(0 0, 100% 0, 85% 100%, 0 100%)' }} initial={{ x: -200 }} animate={{ x: 0 }} transition={{ duration: 0.6, ease: [0.2, 0.8, 0.2, 1] }} />
       <motion.div className="absolute inset-y-0 right-0 w-1/2 bg-p2/10" style={{ clipPath: 'polygon(15% 0, 100% 0, 100% 100%, 0 100%)' }} initial={{ x: 200 }} animate={{ x: 0 }} transition={{ duration: 0.6, ease: [0.2, 0.8, 0.2, 1] }} />

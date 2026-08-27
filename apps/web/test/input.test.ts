@@ -34,3 +34,19 @@ describe('hudFrom', () => {
     expect(MAX_HP).toBeGreaterThan(0);
   });
 });
+
+describe('gamepad menu navigation', () => {
+  it('maps the standard layout to nav bits and reports rising edges only', async () => {
+    const { NAV, padNavMask, PadEdges } = await import('../src/input/padNav.js');
+    expect(padNavMask(null)).toBe(0);
+    expect(padNavMask(pad([0, 14]))).toBe(NAV.ok | NAV.left);
+    expect(padNavMask(pad([1], [0, 0.9]))).toBe(NAV.back | NAV.down);
+    expect(padNavMask(pad([3], [-0.9, -0.9]))).toBe(NAV.back | NAV.up | NAV.left);
+    expect(padNavMask(pad([], [0.4, -0.4]))).toBe(0);
+    const edges = new PadEdges();
+    expect(edges.next([pad([0]), null])).toEqual([NAV.ok, 0]);
+    expect(edges.next([pad([0]), pad([15])])).toEqual([0, NAV.right]);
+    expect(edges.next([pad([]), pad([15, 0])])).toEqual([0, NAV.ok]);
+    expect(edges.next([pad([0]), null])).toEqual([NAV.ok, 0]);
+  });
+});
