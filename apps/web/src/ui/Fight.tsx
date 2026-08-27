@@ -11,6 +11,7 @@ import { Sfx } from '../audio/sfx.js';
 import { moveRows, type MoveRow } from './moveList.js';
 import { CHARACTERS } from '../match.js';
 import { ghostInit, ghostStep, type GhostState } from './ghostHp.js';
+import { hudDirty } from './hudDirty.js';
 import { superState, superThreshold } from './superMeter.js';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
 
@@ -58,6 +59,8 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
     let match: LocalMatch | OnlineMatch | ReplayMatch | null = null;
     let alive = true;
     let endTimer: ReturnType<typeof setTimeout> | null = null;
+    // Test hook: how many of the sim's frames actually reached React (see hudDirty.ts).
+    let hudUpdates = 0;
     arena.init(el, resolution).then(() => {
       if (!alive) { arena.destroy(); return; }
       // Grab the replay before the worker is terminated on unmount; never block the exit on it.
@@ -73,9 +76,16 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
           el.dataset['sfxPlayed'] = String(sfx.played);
           const h = hudFrom(state);
           const now = performance.now();
+          const prevGhost: [number, number] = [ghost.current[0].value, ghost.current[1].value];
           ghost.current = [ghostStep(ghost.current[0], h.hp[0], now), ghostStep(ghost.current[1], h.hp[1], now)];
+          // Only hand React a new HudState when something drawn actually moved: the sim
+          // posts 60 frames a second and the displayed values sit still for most of them.
+          if (hudDirty(hudRef.current, h, prevGhost, [ghost.current[0].value, ghost.current[1].value], !!replay)) {
+            hudUpdates++;
+            el.dataset['hudUpdates'] = String(hudUpdates);
+            setHud(h);
+          }
           hudRef.current = h;
-          setHud(h);
           if (h.phase === PHASE_MATCH_END && !ended.current) {
             ended.current = true;
             endTimer = setTimeout(() => end(h.matchWinner), 2200);

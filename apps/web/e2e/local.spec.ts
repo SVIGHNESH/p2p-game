@@ -253,3 +253,19 @@ test('the health bar marks the super threshold and hides the ready flag at full 
   await expect(page.getByTestId('super-ready-p1')).toHaveCount(0);
   await expect(page.getByTestId('super-ready-p2')).toHaveCount(0);
 });
+
+test('the HUD only re-renders when a displayed value changes', async ({ page }) => {
+  await openTitle(page);
+  await startLocal(page, MENU.local);
+  await expectFightStarted(page);
+  const arena = page.getByTestId('arena');
+  // Let the round banner finish so the phase has settled into the fight.
+  await page.waitForTimeout(2500);
+  const before = Number(await arena.getAttribute('data-hud-updates'));
+  expect(before).toBeGreaterThan(0);
+  // Two idle seconds are 120 sim frames; only the second-hand ticking should reach React.
+  await page.waitForTimeout(2000);
+  const after = Number(await arena.getAttribute('data-hud-updates'));
+  expect(after).toBeGreaterThan(before);
+  expect(after - before).toBeLessThanOrEqual(8);
+});

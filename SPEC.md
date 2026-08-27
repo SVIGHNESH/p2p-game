@@ -243,6 +243,9 @@ Screens:
    Local and Training use that pick; online the P1 (room creator) pick rides in `SELECT.stage` and P2 adopts it; replays store the index in `stage` and playback clamps out-of-range values to 0.
    The arena host exposes `data-stage` (stage id) for tests; the sim never reads the stage.
 6. **Fight** - Pixi canvas + React HUD (health, round pips, timer, combo counter, input display and frame advantage in training).
+   The Worker posts a snapshot 60 times a second, but the HUD is only handed a new `HudState` when something it draws actually differs (`src/ui/hudDirty.ts`): health, chip-ghost, wins, round, timer, phase and combo.
+   `hitstop` and `matchWinner` drive fight logic off an always-current ref rather than rendered state, and `frame` is compared only during replay playback, where the badge doubles as a frame-accurate readout for the single-frame step controls, so a settled neutral costs about one React pass a second instead of sixty and leaves the main thread to Pixi.
+   The arena host exposes `data-hud-updates` (count of frames that reached React) for tests.
    Move list: `F2` toggles a command-list overlay for both fighters in every fight mode (local, training, online, replay); `Esc` closes it first, so a stray Esc with the list open never quits or forfeits.
    Rows come from the sim's character JSON through `src/ui/moveList.ts` (name, arrow notation such as `↓↘→ + LP`, damage, startup, hit level, tags for launcher / knockdown / projectile / `< 25% HP`) plus the universal throw, so the list can never drift from the frame data; specials are gold, the super is red.
    Test hooks: `data-testid=move-list`, `move-list-p1` / `move-list-p2`, and each row carries `data-kind` (normal / special / super / throw).
