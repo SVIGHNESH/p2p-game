@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampCpuDifficulty, clampInputDelay, loadCpuDifficulty, loadInputDelay, nextCpuDifficulty, saveCpuDifficulty, saveInputDelay } from '../src/prefs.js';
+import { MUSIC_VOLUME_DEFAULT, clampCpuDifficulty, clampMusicVolume, loadMusicVolume, musicGain, saveMusicVolume, clampInputDelay, loadCpuDifficulty, loadInputDelay, nextCpuDifficulty, saveCpuDifficulty, saveInputDelay } from '../src/prefs.js';
 
 function mem() {
   const m = new Map<string, string>();
@@ -105,5 +105,27 @@ describe('cpu difficulty', () => {
     expect(nextCpuDifficulty('easy')).toBe('normal');
     expect(nextCpuDifficulty('normal')).toBe('hard');
     expect(nextCpuDifficulty('hard')).toBe('easy');
+  });
+});
+
+describe('music volume', () => {
+  it('defaults to a level under the SFX and round-trips a step', () => {
+    const s = mem();
+    expect(loadMusicVolume(s)).toBe(MUSIC_VOLUME_DEFAULT);
+    expect(saveMusicVolume(9, s)).toBe(9);
+    expect(loadMusicVolume(s)).toBe(9);
+  });
+
+  it('clamps out-of-range and unparseable steps', () => {
+    expect(clampMusicVolume(99)).toBe(10);
+    expect(clampMusicVolume(-3)).toBe(0);
+    expect(clampMusicVolume('loud')).toBe(MUSIC_VOLUME_DEFAULT);
+    expect(clampMusicVolume(4.4)).toBe(4);
+  });
+
+  it('maps step 0 to silence and rises monotonically', () => {
+    expect(musicGain(0)).toBe(0);
+    for (let i = 1; i < 10; i++) expect(musicGain(i)).toBeLessThan(musicGain(i + 1));
+    expect(musicGain(10)).toBeLessThan(1);
   });
 });

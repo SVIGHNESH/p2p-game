@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { INPUT_DELAY_MAX, INPUT_DELAY_MIN, RENDER_SCALES, SFX_VOLUME_MAX, SFX_VOLUME_MIN, loadInputDelay, loadRenderScale, loadSfxVolume, loadShowHitboxes, renderScaleLabel, saveInputDelay, saveRenderScale, saveSfxVolume, saveShowHitboxes, type RenderScale } from '../prefs.js';
+import { INPUT_DELAY_MAX, INPUT_DELAY_MIN, MUSIC_VOLUME_MAX, MUSIC_VOLUME_MIN, RENDER_SCALES, SFX_VOLUME_MAX, SFX_VOLUME_MIN, loadInputDelay, loadMusicVolume, loadRenderScale, loadSfxVolume, loadShowHitboxes, renderScaleLabel, saveInputDelay, saveMusicVolume, saveRenderScale, saveSfxVolume, saveShowHitboxes, type RenderScale } from '../prefs.js';
 import { playUi, setUiVolumeStep } from '../audio/ui.js';
+import { playScreenMusic, setMusicVolumeStep } from '../audio/music.js';
 import { ACTIONS, keyLabel, loadBindings, saveBindings, type Action, type Bindings } from '../input/bindings.js';
 
 /** Controls remapping: click a key cell, press the new key. Saved to localStorage. */
@@ -20,6 +21,16 @@ export function Settings({ back }: { back: () => void }) {
     const v = saveSfxVolume(volume + d);
     setVolume(v);
     setUiVolumeStep(v);
+    playUi('toggle');
+  };
+  const [musicVol, setMusicVol] = useState<number>(loadMusicVolume);
+  // The music is playing right now, so a bump has to be audible immediately; re-arming the track
+  // covers raising the volume back off 0, which stops the player.
+  const bumpMusic = (d: number) => {
+    const v = saveMusicVolume(musicVol + d);
+    setMusicVol(v);
+    setMusicVolumeStep(v);
+    playScreenMusic('settings');
     playUi('toggle');
   };
 
@@ -87,6 +98,17 @@ export function Settings({ back }: { back: () => void }) {
             <button aria-label="Decrease volume" onClick={() => bumpVolume(-1)} disabled={volume <= SFX_VOLUME_MIN} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>-</kbd></button>
             <div className="display w-16 text-center text-4xl tabular-nums" data-testid="sfx-volume">{volume}</div>
             <button aria-label="Increase volume" onClick={() => bumpVolume(1)} disabled={volume >= SFX_VOLUME_MAX} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>+</kbd></button>
+          </div>
+        </div>
+        <div className="mt-4 flex items-center gap-8 border-t border-white/10 pt-5">
+          <div>
+            <div className="display text-3xl text-gold">Music</div>
+            <div className="text-xs uppercase tracking-[0.3em] text-mist">Background music volume · 0 mutes · applies immediately</div>
+          </div>
+          <div className="ml-auto flex items-center gap-3">
+            <button aria-label="Decrease music volume" onClick={() => bumpMusic(-1)} disabled={musicVol <= MUSIC_VOLUME_MIN} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>-</kbd></button>
+            <div className="display w-16 text-center text-4xl tabular-nums" data-testid="music-volume">{musicVol}</div>
+            <button aria-label="Increase music volume" onClick={() => bumpMusic(1)} disabled={musicVol >= MUSIC_VOLUME_MAX} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>+</kbd></button>
           </div>
         </div>
         <div className="mt-4 flex items-center gap-8 border-t border-white/10 pt-5">

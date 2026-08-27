@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Title } from './Title.js';
 import { Loading } from './Loading.js';
@@ -14,6 +14,7 @@ import type { Replay } from '@gamep2p/netcode';
 import { downloadReplay } from '../replay.js';
 import { clampStage } from '../render/stages.js';
 import type { CpuDifficulty } from '../worker/cpu.js';
+import { playScreenMusic } from '../audio/music.js';
 
 export type Screen =
   | { name: 'loading' }
@@ -32,6 +33,9 @@ export function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'loading' });
   // Invite links skip the Title and land straight in the lobby once the boot checks pass.
   const afterBoot = useCallback(() => setScreen(roomFromHash(location.hash) ? { name: 'lobby' } : { name: 'title' }), []);
+  // One music track per kind of screen. The player is created here but stays silent until the
+  // browser lets its AudioContext resume, i.e. until the first key or click.
+  useEffect(() => { playScreenMusic(screen.name); }, [screen.name]);
   return (
     <div className="atmosphere relative h-full w-full">
       <AnimatePresence mode="wait">

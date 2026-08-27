@@ -129,3 +129,33 @@ export function saveCpuDifficulty(v: unknown, storage: Pick<Storage, 'setItem'> 
 export function nextCpuDifficulty(v: CpuDifficulty): CpuDifficulty {
   return CPU_DIFFICULTIES[(CPU_DIFFICULTIES.indexOf(v) + 1) % CPU_DIFFICULTIES.length]!;
 }
+
+const MUSIC_VOLUME_KEY = 'gamep2p.musicVolume.v1';
+export const MUSIC_VOLUME_MIN = 0;
+export const MUSIC_VOLUME_MAX = 10;
+/** Music sits under the SFX by default: it is atmosphere, not feedback. */
+export const MUSIC_VOLUME_DEFAULT = 4;
+
+/** Integer 0..10 music volume step; unparseable values become the default. */
+export function clampMusicVolume(v: unknown): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return MUSIC_VOLUME_DEFAULT;
+  return Math.min(MUSIC_VOLUME_MAX, Math.max(MUSIC_VOLUME_MIN, Math.round(n)));
+}
+
+export function loadMusicVolume(storage: Pick<Storage, 'getItem'> = localStorage): number {
+  const raw = storage.getItem(MUSIC_VOLUME_KEY);
+  return raw === null ? MUSIC_VOLUME_DEFAULT : clampMusicVolume(raw);
+}
+
+export function saveMusicVolume(v: number, storage: Pick<Storage, 'setItem'> = localStorage): number {
+  const s = clampMusicVolume(v);
+  storage.setItem(MUSIC_VOLUME_KEY, String(s));
+  return s;
+}
+
+/** Perceptual mapping of the 0..10 music step to a linear gain. Music sits under the SFX at the same step. */
+export function musicGain(step: number): number {
+  const s = clampMusicVolume(step);
+  return s === 0 ? 0 : 0.6 * Math.pow(s / MUSIC_VOLUME_MAX, 2);
+}

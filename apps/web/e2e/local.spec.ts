@@ -282,7 +282,9 @@ test('Esc pauses a local match, freezing the sim clock, and resume continues it'
   const frame = async () => Number(await arena.getAttribute('data-frame'));
   // Baseline: the Worker's own clock is accurate, but this headless page's timers stretch under
   // software rendering, so the resume rate is compared against a measured baseline, not against 60.
-  await page.waitForTimeout(600);
+  // The first second of a fight is the slowest (shader compile, first draws), and measuring the
+  // baseline there makes it far lower than the post-resume rate, so warm up before sampling.
+  await page.waitForTimeout(2000);
   const b0 = await frame();
   await page.waitForTimeout(1000);
   const baseline = (await frame()) - b0;
@@ -371,4 +373,31 @@ test('menu navigation is audible: cursor, confirm and lock cues fire', async ({ 
   await page.keyboard.press('KeyU');
   await expect(page.getByTestId('select')).toHaveAttribute('data-ready', '10');
   expect(Number(await html.getAttribute('data-ui-sfx'))).toBeGreaterThan(afterBurst + 1);
+});
+
+test('background music follows the screen and the settings volume mutes it', async ({ page }) => {
+  await openTitle(page);
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-music', 'menu');
+  // Menus share one track; only an arena swaps it.
+  await chooseMenu(page, MENU.local);
+  await expect(html).toHaveAttribute('data-music', 'menu');
+  await lockInFighters(page);
+  await expectFightStarted(page);
+  await expect(html).toHaveAttribute('data-music', 'fight');
+
+  // Volume 0 stops the player outright, and the setting persists.
+  await page.keyboard.press('Escape');
+  await page.getByText('Quit').click();
+  await chooseMenu(page, MENU.settings);
+  const vol = page.getByTestId('music-volume');
+  await expect(vol).toHaveText('4');
+  for (let i = 0; i < 4; i++) await page.getByLabel('Decrease music volume').click();
+  await expect(vol).toHaveText('0');
+  await expect(html).toHaveAttribute('data-music', 'off');
+  expect(await page.evaluate(() => localStorage.getItem('gamep2p.musicVolume.v1'))).toBe('0');
+  // Raising it off zero re-arms the track rather than leaving it silent until the next screen.
+  await page.getByLabel('Increase music volume').click();
+  await expect(vol).toHaveText('1');
+  await expect(html).toHaveAttribute('data-music', 'menu');
 });

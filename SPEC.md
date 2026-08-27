@@ -266,7 +266,7 @@ Screens:
    Pause is offline-only: online shares its clock with the peer (`Esc` there is the forfeit confirm) and replay playback has its own Space/step transport, and it is refused once the match is decided so it cannot stall the results hand-off.
    Test hooks: `data-testid=pause-menu` / `pause-resume` / `pause-quit`, and the arena host's `data-frame` (the sim's own frame counter) which must not move while paused.
 7. **Results** - winner / Desync state, rematch vote (both accept; status line shows the peer's vote), download replay (local and online), back to title.
-8. **Settings** - controls, input delay, audio, show hitboxes, resolution scale.
+8. **Settings** - controls, input delay, audio, music, show hitboxes, resolution scale.
    Show hitboxes (`gamep2p.showHitboxes.v1`, default off) draws hurt/hit/push boxes in local, online and replay fights; training always draws them.
    `F1` toggles the overlay during any fight and, outside training, saves the new value.
    Resolution scale (`gamep2p.renderScale.v1`, default `0` = auto) sets the Pixi renderer resolution for the 1280x720 logical view: auto follows `devicePixelRatio` capped at 2, otherwise one of 50 / 75 / 100 / 150 / 200 %.
@@ -279,6 +279,11 @@ Screens:
    Menus are not silent either: `apps/web/src/audio/ui.ts` synthesises five cues - cursor `move`, `confirm`, `back`, fighter `lock` and an option `toggle` - shared by the Title/Results menu hook, character select (cursor, lock in, unlock, Esc) and Settings (every option bump).
    They run through one process-wide `UiSfx` on the same volume preference, are throttled to one cue per `UI_THROTTLE_MS` (45 ms) so a held arrow key cannot machine-gun, and every cue is triggered by a real key, pad button or click, so the AudioContext is still only created inside a user gesture.
    Unlike the fight SFX, the menu cues pick up a volume change immediately (`setUiVolumeStep`), so the Settings volume row previews itself as it is bumped.
+   Background music (`apps/web/src/audio/music.ts`) is procedural too: a bass line and a lead arpeggio walked over a four-bar minor progression, one track for the menus and a faster one for any arena (fight, online fight, replay), switched from `App` by screen name via `trackForScreen`.
+   Notes are queued `LOOKAHEAD` (0.6 s) ahead on the *audio* clock by a 50 ms timer, so a main-thread stall - a Pixi frame spike, a rollback burst - cannot make the music stutter or drift; the cost is that stopping a track leaves up to that much already-queued tail.
+   `notesForBar` is pure (bar index -> notes), which is what makes the scheduler testable without WebAudio.
+   Music has its own volume (`gamep2p.musicVolume.v1`, integer 0..10, default 4, gain = 0.6*(step/10)^2 so it sits under the SFX); 0 stops the player outright and the Settings row applies and re-arms the track immediately.
+   Nothing here is a user gesture, so the AudioContext starts suspended: the scheduler queues nothing and simply retries `resume()` each tick until the browser lets it run, which is the first key or click.
    Both synths are built from the two generators in `apps/web/src/audio/synth.ts` (`tone`, `noise`), which schedule on the audio clock - the round-start second note now uses that offset instead of a `setTimeout`, which drifted under main-thread load.
 
 Rendering: 1280x720 logical, scaled to fit, 60 fps.
