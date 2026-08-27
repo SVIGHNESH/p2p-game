@@ -21,3 +21,15 @@ export function saveInputDelay(v: number, storage: Pick<Storage, 'setItem'> = lo
   storage.setItem(INPUT_DELAY_KEY, String(d));
   return d;
 }
+
+const SHOW_HITBOXES_KEY = 'gamep2p.showHitboxes.v1';
+
+/** Whether hurt/hit/push boxes are drawn outside training (training always draws them). */
+export function loadShowHitboxes(storage: Pick<Storage, 'getItem'> = localStorage): boolean {
+  return storage.getItem(SHOW_HITBOXES_KEY) === '1';
+}
+
+export function saveShowHitboxes(v: boolean, storage: Pick<Storage, 'setItem'> = localStorage): boolean {
+  storage.setItem(SHOW_HITBOXES_KEY, v ? '1' : '0');
+  return v;
+}

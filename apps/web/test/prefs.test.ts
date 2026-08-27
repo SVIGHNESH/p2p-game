@@ -22,3 +22,15 @@ describe('input delay prefs', () => {
     expect(loadInputDelay(s)).toBe(5);
   });
 });
+
+describe('show hitboxes pref', () => {
+  it('defaults off and round-trips', async () => {
+    const { loadShowHitboxes, saveShowHitboxes } = await import('../src/prefs.js');
+    const s = mem();
+    expect(loadShowHitboxes(s)).toBe(false);
+    expect(saveShowHitboxes(true, s)).toBe(true);
+    expect(loadShowHitboxes(s)).toBe(true);
+    saveShowHitboxes(false, s);
+    expect(loadShowHitboxes(s)).toBe(false);
+  });
+});

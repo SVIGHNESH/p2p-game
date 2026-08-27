@@ -207,6 +207,8 @@ Screens:
    Online: only a "Disconnect" confirm; no pause.
 7. **Results** - winner / Desync state, rematch vote (both accept; status line shows the peer's vote), download replay (local and online), back to title.
 8. **Settings** - controls, input delay, audio, show hitboxes, resolution scale.
+   Show hitboxes (`gamep2p.showHitboxes.v1`, default off) draws hurt/hit/push boxes in local, online and replay fights; training always draws them.
+   `F1` toggles the overlay during any fight and, outside training, saves the new value.
 
 Rendering: 1280x720 logical, scaled to fit, 60 fps.
 

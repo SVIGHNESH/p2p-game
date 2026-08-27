@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { INPUT_DELAY_MAX, INPUT_DELAY_MIN, loadInputDelay, saveInputDelay } from '../prefs.js';
+import { INPUT_DELAY_MAX, INPUT_DELAY_MIN, loadInputDelay, loadShowHitboxes, saveInputDelay, saveShowHitboxes } from '../prefs.js';
 import { ACTIONS, keyLabel, loadBindings, saveBindings, type Action, type Bindings } from '../input/bindings.js';
 
 /** Controls remapping: click a key cell, press the new key. Saved to localStorage. */
@@ -8,6 +8,8 @@ export function Settings({ back }: { back: () => void }) {
   const [listening, setListening] = useState<{ p: 0 | 1; a: Action } | null>(null);
   const [delay, setDelay] = useState<number>(loadInputDelay);
   const bumpDelay = (d: number) => setDelay(saveInputDelay(delay + d));
+  const [boxes, setBoxes] = useState<boolean>(loadShowHitboxes);
+  const toggleBoxes = () => setBoxes(saveShowHitboxes(!boxes));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -63,6 +65,15 @@ export function Settings({ back }: { back: () => void }) {
             <div className="display w-16 text-center text-4xl tabular-nums" data-testid="input-delay">{delay}</div>
             <button aria-label="Increase input delay" onClick={() => bumpDelay(1)} disabled={delay >= INPUT_DELAY_MAX} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>+</kbd></button>
           </div>
+        </div>
+        <div className="mt-4 flex items-center gap-8 border-t border-white/10 pt-5">
+          <div>
+            <div className="display text-3xl text-gold">Display</div>
+            <div className="text-xs uppercase tracking-[0.3em] text-mist">Show hitboxes in every mode · F1 toggles during a fight · training always shows them</div>
+          </div>
+          <button aria-label="Toggle hitboxes" aria-pressed={boxes} data-testid="show-hitboxes" onClick={toggleBoxes} className="ml-auto cursor-pointer">
+            <kbd className={boxes ? 'border-gold text-gold' : ''}>{boxes ? 'ON' : 'OFF'}</kbd>
+          </button>
         </div>
       </div>
     </div>

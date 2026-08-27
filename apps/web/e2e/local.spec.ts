@@ -5,6 +5,12 @@ test('local versus starts a fight from the title screen', async ({ page }) => {
   await openTitle(page);
   await chooseMenu(page, MENU.local);
   await expectFightStarted(page);
+  // Hitboxes are off outside training by default; F1 toggles and persists the choice.
+  const arena = page.getByTestId('arena');
+  await expect(arena).toHaveAttribute('data-boxes', 'false');
+  await page.keyboard.press('F1');
+  await expect(arena).toHaveAttribute('data-boxes', 'true');
+  expect(await page.evaluate(() => localStorage.getItem('gamep2p.showHitboxes.v1'))).toBe('1');
 });
 
 test('training mode starts and Esc returns to the title', async ({ page }) => {
