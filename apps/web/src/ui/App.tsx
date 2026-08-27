@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Title } from './Title.js';
+import { Loading } from './Loading.js';
 import { CharacterSelect } from './CharacterSelect.js';
 import { Fight } from './Fight.js';
 import { Results } from './Results.js';
@@ -14,6 +15,7 @@ import { downloadReplay } from '../replay.js';
 import { clampStage } from '../render/stages.js';
 
 export type Screen =
+  | { name: 'loading' }
   | { name: 'title' }
   | { name: 'select'; training: boolean }
   | { name: 'fight'; p1: CharacterId; p2: CharacterId; seed: number; stage: number; training: boolean }
@@ -26,7 +28,9 @@ export type Screen =
   | { name: 'replay-results'; winner: number; p1: CharacterId; p2: CharacterId; reason: string | null };
 
 export function App() {
-  const [screen, setScreen] = useState<Screen>(() => (roomFromHash(location.hash) ? { name: 'lobby' } : { name: 'title' }));
+  const [screen, setScreen] = useState<Screen>({ name: 'loading' });
+  // Invite links skip the Title and land straight in the lobby once the boot checks pass.
+  const afterBoot = useCallback(() => setScreen(roomFromHash(location.hash) ? { name: 'lobby' } : { name: 'title' }), []);
   return (
     <div className="atmosphere relative h-full w-full">
       <AnimatePresence mode="wait">
@@ -38,6 +42,7 @@ export function App() {
           exit={{ opacity: 0, scale: 0.98 }}
           transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }}
         >
+          {screen.name === 'loading' && <Loading done={afterBoot} />}
           {screen.name === 'title' && <Title go={setScreen} />}
           {screen.name === 'select' && <CharacterSelect training={screen.training} go={setScreen} back={() => setScreen({ name: 'title' })} />}
           {screen.name === 'lobby' && <Lobby go={setScreen} back={() => setScreen({ name: 'title' })} initialRoom={roomFromHash(location.hash)} />}

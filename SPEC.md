@@ -197,7 +197,11 @@ Motion: animated screen transitions, health bars with delayed ghost bar, hit spa
 Slow-mo on KO lives in the sim, not the renderer, so it is deterministic and rollback-safe: when a round ends by KO (`S_KO_SLOWMO` = 1, never on time-over) the world only advances on even `S_PHASE_T` frames for the first `KO_SLOWMO_FRAMES` (60) frames of `RoundEnd`, so the fall plays at half speed for one second and then resumes at full speed.
 
 Screens:
-1. **Loading** - preloads atlases with a progress bar (assets served Brotli by Caddy; budget < 30 MB).
+1. **Loading** (`src/ui/Loading.tsx`, `src/boot.ts`) - boot screen with a progress bar over three checks, then the Title (or the lobby when the URL carries an invite hash).
+   All art and audio are procedural, so there are no atlases to fetch; the checks cover what actually gates the first fight: the web fonts (`document.fonts.load` for Bebas Neue / Inter, 3 s timeout, a fallback face is not a failure), a WebGL context probe, and one throwaway sim Worker answered with `ready` to a `ping` so the sim + netcode module is compiled and cached (8 s timeout).
+   The screen stays up at least `LOADING_MIN_MS` (600 ms) so the bar reads as a bar; a WebGL or Worker failure keeps the screen with the message and a RETRY button instead of a blank arena later.
+   Test hooks: `data-testid=loading` with `data-error`, `loading-step`, `loading-error`.
+   Static assets are served compressed by Caddy; if real atlases arrive later they join the step list here (budget < 30 MB).
 2. **Title** - logo, animated background, Local / Training / Play Online / Watch Replay / Settings, plus the stage card (screen 5).
 3. **Online lobby** - Create room (6-char code + copy invite link) / Join room (paste invite link).
    Shows: signaling -> waiting for opponent -> connecting P2P -> connected (direct / relayed).
@@ -335,7 +339,7 @@ gamep2p/
 2. **Online** (2 weeks)
    Exit: play with a friend on another network, RTT shown, no desyncs in 10 matches, TURN verified with `external-ip`, replay download works.
 3. **Content + polish** (4 weeks)
-   Exit: 2 characters with art/animations, 1 stage minimum (3 target), SFX/music with rollback-safe audio, VFX, full menu flow, gamepad, loading screen.
+   Exit: 2 characters with art/animations, 3 stages, SFX with rollback-safe audio, VFX, full menu flow, gamepad, loading screen.
 4. **Hardening** (1 week)
    Exit: training mode with replay playback, settings, disconnect/forfeit flow, rate limiting, uptime pinger.
 

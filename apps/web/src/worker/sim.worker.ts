@@ -210,6 +210,8 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       nextTick = performance.now();
       // 4 ms interval: the loop itself decides when a frame is due, so timer drift never changes sim speed.
       timer = setInterval(loop, 4);
+    } else if (m.type === 'ping') {
+      post({ type: 'ready' });
     } else if (m.type === 'training') {
       if (training) training.dummy = m.dummy;
     } else if (m.type === 'start-replay') {

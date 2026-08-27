@@ -22,6 +22,8 @@ export type ToWorker =
   | { type: 'channel'; dc: RTCDataChannel }
   /** Ask for the input stream recorded so far; answered with a 'replay' message. */
   | { type: 'replay' }
+  /** Boot: answered with 'ready' once the module (sim + netcode) has loaded, so the Loading screen can warm the worker. */
+  | { type: 'ping' }
   | { type: 'stop' };
 
 export interface NetStats {
@@ -44,4 +46,6 @@ export type FromWorker =
   | { type: 'replay'; replay: Replay }
   /** Playback: the recorded stream is exhausted (sent after the last frame). */
   | { type: 'replay-end' }
+  /** Boot: reply to 'ping'. */
+  | { type: 'ready' }
   | { type: 'error'; message: string };

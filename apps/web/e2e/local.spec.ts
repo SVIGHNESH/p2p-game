@@ -125,3 +125,13 @@ test('character select: Esc with nothing locked returns to the title; training p
   await expectFightStarted(page);
   await expect(page.getByTestId('arena')).toHaveAttribute('data-p2', 'kael');
 });
+
+test('the loading screen runs the boot checks and hands off to the title', async ({ page }) => {
+  await page.goto('/');
+  const loading = page.getByTestId('loading');
+  await expect(loading).toBeVisible();
+  await expect(loading).toHaveAttribute('data-error', 'false');
+  await expect(page.getByText('Local Versus')).toBeVisible();
+  await expect(loading).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/title-after-boot.png' });
+});
