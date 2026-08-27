@@ -7,7 +7,7 @@ import { chooseMenu, expectFightStarted, MENU, openTitle } from './helpers.js';
  */
 test('two peers create/join a room and start a match in lockstep', async ({ browser }) => {
   test.setTimeout(180_000);
-  const ctxA = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+  const ctxA = await browser.newContext();
   const ctxB = await browser.newContext();
   const a = await ctxA.newPage();
   const b = await ctxB.newPage();
@@ -35,8 +35,8 @@ test('two peers create/join a room and start a match in lockstep', async ({ brow
   await expect(a.getByText(/^kael$/i).first()).toBeVisible();
   await expect(b.getByText(/^brak$/i).first()).toBeVisible();
 
-  // SPEC 5.1: on Chromium the game channel is transferred into the Worker (no main-thread bridge),
-  // and both peers keep stepping in lockstep over it.
+  // SPEC 5.1.1: both Chromium and Firefox transfer the game channel into the Worker (no main-thread
+  // bridge), and both peers keep stepping in lockstep over it.
   for (const page of [a, b]) {
     const badge = page.getByTestId('net-badge');
     await expect(badge).toBeVisible();

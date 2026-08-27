@@ -165,7 +165,7 @@ export class OnlineMatch {
       characters: [CHARACTER_IDS.indexOf(p1), CHARACTER_IDS.indexOf(p2)],
     } satisfies ToWorker);
     // Preferred: the worker owns a fresh game channel, so game traffic never waits on the main thread.
-    // Fallback (Firefox/Safari refuse the transfer): the main thread bridges the game channel's
+    // Fallback (Safari refuses the transfer; Chromium 138+ and Firefox 153 accept it): the main thread bridges the game channel's
     // bytes through postMessage in both directions.
     let bridged = true;
     const game = link.openGameChannel();

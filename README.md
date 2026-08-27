@@ -12,7 +12,7 @@ See `SPEC.md` for the full design.
 ```
 pnpm install
 pnpm test        # all packages
-pnpm build && PLAYWRIGHT_CHROMIUM=/usr/bin/chromium pnpm --filter @gamep2p/web e2e   # Playwright E2E (local, replay, online)
+pnpm build && PLAYWRIGHT_CHROMIUM=/usr/bin/chromium pnpm --filter @gamep2p/web e2e   # Playwright E2E (local, replay, online; add --project=firefox for Firefox)
 pnpm typecheck
 ```
 

@@ -167,7 +167,8 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
   Each match then opens a fresh `game` channel with `negotiated: true` and a shared id (`16 + match index`, both peers create it locally, no SDP round trip), `ordered: false`, `maxRetransmits: 0`; redundant INPUT windows cover loss.
 - Worker ownership: the sim Worker runs the netcode `Session` and, on Chromium 138+, owns the `game` channel outright.
   The main thread never sends or receives on the game channel, which is the condition for transferring an `RTCDataChannel` into a Worker (it is refused with `DataCloneError` after any traffic), so `OnlineMatch` transfers it right after `createDataChannel`.
-  Where the transfer is refused (Firefox/Safari) the main thread bridges the game channel's bytes through `postMessage` both ways (`net` in, `send` out), costing two main-thread hops per direction; the net badge then shows `bridged` (`data-bridged` on the badge is asserted `false` by the online E2E on Chromium).
+  Chromium 138+ and Firefox 153 both accept the transfer (verified by the online E2E on each, which asserts `data-bridged="false"` on the net badge).
+  Where the transfer is refused (Safari) the main thread bridges the game channel's bytes through `postMessage` both ways (`net` in, `send` out), costing two main-thread hops per direction; the net badge then shows `bridged`.
   Stopping the match terminates the Worker, which closes that match's game channel; the peer's Worker reports `closed`, which only ends the fight if it has not already ended.
 - The Worker applies rollbacks on receipt of an INPUT (`resync()`), not only at the next tick, and re-sends the redundant input window every 50 ms while stalled.
 - Net badge (bottom-left in online fights): local slot, RTT, rollbacks in the last second, and `waiting for opponent` / `connection lost` while stalled.
@@ -298,7 +299,8 @@ gamep2p/
 - `server`: Fastify inject tests for room lifecycle, origin check, token gating on `/ice-config`.
 - E2E: Playwright (`apps/web/e2e`, `pnpm --filter @gamep2p/web e2e`) against the built bundle served by the built signaling server on one origin (`playwright.config.ts` starts `apps/server/dist` on port 4173 with `STATIC_DIR=../web/dist`).
   Specs: local versus and training start a fight and Esc returns to the title; a synthetic replay file plays back with pause/step/speed and a malformed file shows the error line; two contexts create/join a room via the invite link, the DataChannel connects via **host candidates only** (no TURN in CI), both peers pick/ready and the round starts on both, then P2 forfeits, both accept the rematch and re-enter the fight in lockstep, and Back to title on one side shows `Opponent left` on the other (the forfeit path keeps the whole rematch flow under a minute, where a played-out match takes ~4 min in the harness).
-  Locally `PLAYWRIGHT_CHROMIUM=/usr/bin/chromium` drives a system browser; CI's `e2e` job installs Playwright's Chromium and uploads traces on failure.
+  Two Playwright projects: `chromium` runs every spec, `firefox` runs only the online spec so the WebRTC path (loopback ICE, negotiated game channel, Worker transfer) is proven on two engines.
+  Locally `PLAYWRIGHT_CHROMIUM=/usr/bin/chromium` drives a system Chromium (Firefox uses Playwright's own build, `playwright install firefox`); CI's `e2e` job installs both and uploads traces on failure.
 - Manual: real cross-network test (hotspot vs home Wi-Fi) to validate TURN, verified relayed and direct paths both work.
 
 ## 11. Milestones
