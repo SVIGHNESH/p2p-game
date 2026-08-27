@@ -238,3 +238,18 @@ test('the ghost health bar lags the fill after a hit and then catches up', async
     return r[0]! - r[1]!;
   }).toBe(0);
 });
+
+test('the health bar marks the super threshold and hides the ready flag at full HP', async ({ page }) => {
+  await openTitle(page);
+  await startLocal(page, MENU.local);
+  await expectFightStarted(page);
+  // Every shipped fighter unlocks its desperation super below 25% HP, so both bars carry a notch there.
+  const notches = page.locator('.hp-track .hp-notch');
+  await expect(notches).toHaveCount(2);
+  const sides = await notches.evaluateAll((els) => els.map((e) => [(e as HTMLElement).style.left, (e as HTMLElement).style.right]));
+  expect(sides[0]).toEqual(['25%', '']);
+  expect(sides[1]).toEqual(['', '25%']);
+  // Nobody is in super range at the start of the round.
+  await expect(page.getByTestId('super-ready-p1')).toHaveCount(0);
+  await expect(page.getByTestId('super-ready-p2')).toHaveCount(0);
+});

@@ -174,6 +174,10 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
 - Health bars: the coloured fill tracks HP frame-exactly while the gold ghost bar behind it lags (`ui/ghostHp.ts`).
   A hit starts a 550 ms hold during which the ghost keeps the pre-combo high-water mark, so further chip in the same combo drains as one bar rather than a staircase; after the hold the ghost matches the fill and a 0.5 s CSS ease drains it.
   Healing (round reset, rematch) snaps the ghost up immediately. The ghost state is advanced at frame time in `Fight.tsx`, not during render, so it survives StrictMode double-renders; `data-ghost` on the bar exposes the value for tests.
+- Super threshold: supers are desperation moves gated on `requiresHpBelowPct`, so the HUD reads that threshold out of the character JSON (`ui/superMeter.ts`) and draws a gold notch on the health track at it.
+  The notch is positioned from the bar's own origin (`left` for P1, `right` for the flipped P2 bar) so it stays aligned with the fill.
+  Crossing the threshold fades in a pulsing "SUPER READY" flag under the bar (`data-testid="super-ready-p1"`/`p2`); it clears again on heal, and a fighter at 0 HP is never armed.
+  `superState` uses `hp <= threshold` to match the sim's `hp * 100 > MAX_HP * pct` rejection exactly, so the flag can never disagree with whether the move actually comes out.
 
 ### 5.1.1 Online transport (apps/web/src/net)
 

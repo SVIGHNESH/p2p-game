@@ -32,6 +32,11 @@ html, body, #root { height: 100%; margin: 0; background: var(--color-ink); color
 .hp-fill { position: absolute; inset: 0; transform-origin: left; transition: transform 0.08s linear; }
 .hp-track.flip .hp-ghost, .hp-track.flip .hp-fill { transform-origin: right; }
 .hp-fill::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255,255,255,0.35), transparent 45%, rgba(0,0,0,0.25)); }
+/* Notch marking the HP threshold at which the fighter's desperation super unlocks (see ui/superMeter.ts). */
+.hp-notch { position: absolute; top: -1px; bottom: -1px; width: 2px; background: rgba(245,197,66,0.95); box-shadow: 0 0 0 1px rgba(0,0,0,0.55), 0 0 6px rgba(245,197,66,0.6); pointer-events: none; }
+.super-ready { animation: super-pulse 1.6s ease-in-out infinite; text-shadow: 0 0 10px rgba(245,197,66,0.65); }
+@keyframes super-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .super-ready { animation: none; opacity: 1; } }
 
 .pip { width: 14px; height: 14px; transform: rotate(45deg); border: 2px solid rgba(255,255,255,0.35); }
 .pip.on { background: var(--color-gold); border-color: var(--color-gold); box-shadow: 0 0 12px rgba(245,197,66,0.8); }

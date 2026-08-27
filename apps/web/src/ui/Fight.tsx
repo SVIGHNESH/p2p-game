@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Arena, VIEW_H, VIEW_W } from '../render/arena.js';
 import { hudFrom, LocalMatch, OnlineMatch, ReplayMatch, type CharacterId, type HudState } from '../match.js';
 import type { OnlineStart } from './Lobby.js';
@@ -11,6 +11,7 @@ import { Sfx } from '../audio/sfx.js';
 import { moveRows, type MoveRow } from './moveList.js';
 import { CHARACTERS } from '../match.js';
 import { ghostInit, ghostStep, type GhostState } from './ghostHp.js';
+import { superState, superThreshold } from './superMeter.js';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
 
 interface Props { p1: CharacterId; p2: CharacterId; seed: number; /** Cosmetic stage index (see render/stages.ts). */ stage: number; training: boolean; online?: OnlineStart; /** Playback of a recorded stream instead of a live match. */ replay?: Replay; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
@@ -222,28 +223,46 @@ function Hud({ hud, ghost, p1, p2 }: { hud: HudState; ghost: [number, number]; p
   return (
     <div className="pointer-events-none absolute inset-x-0 top-0 select-none px-8 pt-6">
       <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-6">
-        <Health side={0} value={hud.hp[0]} ghost={ghost[0]} wins={hud.wins[0]} name={p1} combo={hud.combo[0]} />
+        <Health side={0} value={hud.hp[0]} ghost={ghost[0]} wins={hud.wins[0]} name={p1} combo={hud.combo[0]} superAt={superThreshold(CHARACTERS[p1])} />
         <motion.div key={hud.timer} className={`display w-28 text-center text-[64px] leading-none ${low ? 'text-p1' : 'text-gold'}`}
           initial={low ? { scale: 1.25 } : false} animate={{ scale: 1 }} transition={{ duration: 0.2 }}>
           {hud.timer.toString().padStart(2, '0')}
         </motion.div>
-        <Health side={1} value={hud.hp[1]} ghost={ghost[1]} wins={hud.wins[1]} name={p2} combo={hud.combo[1]} />
+        <Health side={1} value={hud.hp[1]} ghost={ghost[1]} wins={hud.wins[1]} name={p2} combo={hud.combo[1]} superAt={superThreshold(CHARACTERS[p2])} />
       </div>
       <div className="mt-1 text-center text-[11px] uppercase tracking-[0.3em] text-mist">Round {hud.round + 1}</div>
     </div>
   );
 }
 
-function Health({ side, value, ghost, wins, name, combo }: { side: 0 | 1; value: number; ghost: number; wins: number; name: string; combo: number }) {
+function Health({ side, value, ghost, wins, name, combo, superAt }: { side: 0 | 1; value: number; ghost: number; wins: number; name: string; combo: number; /** HP fraction at or below which this fighter's super unlocks, null if it has none. */ superAt: number | null }) {
   const flip = side === 1;
   const color = side === 0 ? 'bg-p1' : 'bg-p2';
+  const sup = superState(value, superAt);
   return (
     <div className={flip ? 'text-right' : ''}>
       <div className={`hp-track ${flip ? 'flip' : ''}`}>
         <div className="hp-ghost" data-ghost={ghost} style={{ transform: `scaleX(${ghost})` }} />
         <div className={`hp-fill ${color}`} data-hp={value} style={{ transform: `scaleX(${value})` }} />
+        {superAt !== null && <div className="hp-notch" style={flip ? { right: `${superAt * 100}%` } : { left: `${superAt * 100}%` }} />}
       </div>
-      <div className={`mt-2 flex items-center gap-3 ${flip ? 'flex-row-reverse' : ''}`}>
+      <div className={`mt-1 flex h-4 ${flip ? 'justify-end' : ''}`}>
+        <AnimatePresence>
+          {sup === 'ready' && (
+            <motion.div
+              data-testid={`super-ready-p${side + 1}`}
+              initial={{ opacity: 0, scale: 1.4, filter: 'blur(4px)' }}
+              animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}
+              className="super-ready display text-sm uppercase leading-none tracking-[0.35em] text-gold"
+            >
+              Super Ready
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+      <div className={`mt-1 flex items-center gap-3 ${flip ? 'flex-row-reverse' : ''}`}>
         <div className="display text-2xl uppercase leading-none text-white">{name}</div>
         <div className="flex gap-2">
           {Array.from({ length: ROUNDS_TO_WIN }, (_, i) => <div key={i} className={`pip ${i < wins ? 'on' : ''}`} />)}
