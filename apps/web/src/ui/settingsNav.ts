@@ -10,8 +10,8 @@ import { ACTIONS, type Action } from '../input/bindings.js';
  */
 
 /** The non-binding option rows, in screen order below the two controls columns. */
-export type OptionId = 'delay' | 'sfx' | 'music' | 'hitboxes' | 'scale';
-export const OPTION_IDS: OptionId[] = ['delay', 'sfx', 'music', 'hitboxes', 'scale'];
+export type OptionId = 'delay' | 'sfx' | 'music' | 'hitboxes' | 'scale' | 'motion';
+export const OPTION_IDS: OptionId[] = ['delay', 'sfx', 'music', 'hitboxes', 'scale', 'motion'];
 
 export type SettingsRow = { kind: 'bind'; action: Action } | { kind: 'option'; id: OptionId };
 

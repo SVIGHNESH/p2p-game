@@ -15,6 +15,8 @@ import { downloadReplay } from '../replay.js';
 import { clampStage } from '../render/stages.js';
 import type { CpuDifficulty } from '../worker/cpu.js';
 import { playScreenMusic } from '../audio/music.js';
+import { applyReducedMotion, resolveMotion, screenTransition, systemReducedMotion } from './motion.js';
+import { loadMotion } from '../prefs.js';
 
 export type Screen =
   | { name: 'loading' }
@@ -36,16 +38,28 @@ export function App() {
   // One music track per kind of screen. The player is created here but stays silent until the
   // browser lets its AudioContext resume, i.e. until the first key or click.
   useEffect(() => { playScreenMusic(screen.name); }, [screen.name]);
+  // Motion preference: applied here once, then kept in sync with the OS switch while the app runs.
+  // Settings writes it too, so a change is live without a reload.
+  const [reduced, setReduced] = useState(() => applyReducedMotion(resolveMotion(loadMotion(), systemReducedMotion())));
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setReduced(applyReducedMotion(resolveMotion(loadMotion(), mq.matches)));
+    mq.addEventListener('change', sync);
+    window.addEventListener('gamep2p:motion', sync);
+    return () => { mq.removeEventListener('change', sync); window.removeEventListener('gamep2p:motion', sync); };
+  }, []);
+  const trans = screenTransition(reduced);
   return (
     <div className="atmosphere relative h-full w-full">
       <AnimatePresence mode="wait">
         <motion.div
           key={screen.name}
           className="absolute inset-0"
-          initial={{ opacity: 0, scale: 1.02 }}
+          initial={{ opacity: 0, scale: trans.scaleIn }}
           animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.98 }}
-          transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }}
+          exit={{ opacity: 0, scale: trans.scaleOut }}
+          transition={{ duration: trans.duration, ease: [0.2, 0.8, 0.2, 1] }}
         >
           {screen.name === 'loading' && <Loading done={afterBoot} />}
           {screen.name === 'title' && <Title go={setScreen} />}

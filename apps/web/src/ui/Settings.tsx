@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { INPUT_DELAY_MAX, INPUT_DELAY_MIN, MUSIC_VOLUME_MAX, MUSIC_VOLUME_MIN, RENDER_SCALES, SFX_VOLUME_MAX, SFX_VOLUME_MIN, loadInputDelay, loadMusicVolume, loadRenderScale, loadSfxVolume, loadShowHitboxes, renderScaleLabel, saveInputDelay, saveMusicVolume, saveRenderScale, saveSfxVolume, saveShowHitboxes, type RenderScale } from '../prefs.js';
+import { INPUT_DELAY_MAX, INPUT_DELAY_MIN, MUSIC_VOLUME_MAX, MUSIC_VOLUME_MIN, RENDER_SCALES, SFX_VOLUME_MAX, SFX_VOLUME_MIN, loadInputDelay, loadMusicVolume, loadRenderScale, loadSfxVolume, loadShowHitboxes, renderScaleLabel, saveInputDelay, saveMusicVolume, saveRenderScale, saveSfxVolume, saveShowHitboxes, loadMotion, saveMotion, type RenderScale } from '../prefs.js';
 import { playUi, setUiVolumeStep } from '../audio/ui.js';
 import { playScreenMusic, setMusicVolumeStep } from '../audio/music.js';
 import { ACTIONS, keyLabel, loadBindings, saveBindings, type Action, type Bindings } from '../input/bindings.js';
 import { NAV, pollPads } from '../input/padNav.js';
+import { applyReducedMotion, motionLabel, nextMotion, resolveMotion, systemReducedMotion, type MotionPref } from './motion.js';
 import { SETTINGS_ROWS, moveColumn, moveRow, navForKey, settingsEdit, type NavKey, type OptionId } from './settingsNav.js';
 
 /** Controls remapping: click a key cell, press the new key. Saved to localStorage. */
@@ -36,11 +37,21 @@ export function Settings({ back }: { back: () => void }) {
     playUi('toggle');
   };
 
+  const [motionPref, setMotionPref] = useState<MotionPref>(loadMotion);
+  // Applied on the spot: the screen transition out of Settings should already obey the new value.
+  const bumpMotion = (d: -1 | 1) => {
+    const m = saveMotion(nextMotion(motionPref, d));
+    setMotionPref(m);
+    applyReducedMotion(resolveMotion(m, systemReducedMotion()));
+    window.dispatchEvent(new Event('gamep2p:motion'));
+    playUi('toggle');
+  };
+
   // Keyboard/gamepad cursor over the flat row list (SETTINGS_ROWS); the mouse still works.
   const [cursor, setCursor] = useState(0);
   const [col, setCol] = useState<0 | 1>(0);
   const bump: Record<OptionId, (d: -1 | 1) => void> = {
-    delay: bumpDelay, sfx: bumpVolume, music: bumpMusic, scale: bumpScale, hitboxes: () => toggleBoxes(),
+    delay: bumpDelay, sfx: bumpVolume, music: bumpMusic, scale: bumpScale, hitboxes: () => toggleBoxes(), motion: bumpMotion,
   };
   // The handlers close over the current values, so keep the latest ones for the pad poller.
   const latest = useRef({ cursor, col, listening, bump, toggleBoxes, back });
@@ -98,7 +109,7 @@ export function Settings({ back }: { back: () => void }) {
   }, [cursor]);
 
   return (
-    <div className="title-bg relative h-full w-full overflow-y-auto px-[8vw] py-[5vh]">
+    <div className="title-bg relative h-full w-full overflow-y-auto px-[8vw] pt-[5vh] pb-[10vh]">
       <div className="scanlines absolute inset-0 opacity-70" />
       <div className="relative z-10">
         <div className="display text-7xl leading-none">Controls</div>
@@ -175,6 +186,17 @@ export function Settings({ back }: { back: () => void }) {
             <button aria-label="Decrease render scale" onClick={() => bumpScale(-1)} disabled={scaleIdx <= 0} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>-</kbd></button>
             <div className="display w-24 text-center text-4xl tabular-nums" data-testid="render-scale" data-scale={scale}>{renderScaleLabel(scale)}</div>
             <button aria-label="Increase render scale" onClick={() => bumpScale(1)} disabled={scaleIdx >= RENDER_SCALES.length - 1} className="cursor-pointer disabled:cursor-default disabled:opacity-30"><kbd>+</kbd></button>
+          </div>
+        </div>
+        <div className={`mt-4 flex items-center gap-8 border-t border-white/10 pt-5${focus(cursor === rowOf('motion'))}`} data-row={rowOf('motion')}>
+          <div>
+            <div className="display text-3xl text-gold">Motion</div>
+            <div className="text-xs uppercase tracking-[0.3em] text-mist">Screen shake, impact flash and transitions · Reduced only calms the camera · Auto follows your system</div>
+          </div>
+          <div className="ml-auto flex items-center gap-3">
+            <button aria-label="Previous motion setting" onClick={() => bumpMotion(-1)} className="cursor-pointer"><kbd>-</kbd></button>
+            <div className="display w-48 text-center text-3xl" data-testid="motion-pref" data-motion-pref={motionPref}>{motionLabel(motionPref, systemReducedMotion())}</div>
+            <button aria-label="Next motion setting" onClick={() => bumpMotion(1)} className="cursor-pointer"><kbd>+</kbd></button>
           </div>
         </div>
       </div>

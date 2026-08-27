@@ -9,6 +9,7 @@ import { alphaFor, lerpPos, SNAP_DIST } from './interp.js';
 import { carryOver } from './pacer.js';
 import { approach, cameraTarget, MIN_ZOOM } from './camera.js';
 import { shakeAdd, shakeInit, shakeStep } from './shake.js';
+import { flashScale, reducedMotion, shakeScale } from '../ui/motion.js';
 import { clampDelta, stepBannerScale, stepFlash, stepSparks, type Spark } from './fx.js';
 
 export const VIEW_W = 1280;
@@ -388,8 +389,11 @@ export class Arena {
     const dt = clampDelta(this.app.ticker.deltaTime);
     // Screen shake decays in wall-clock time; the offset rides on top of the camera transform.
     const off = shakeStep(this.shake, this.app.ticker.deltaMS);
-    this.shakeX = off.x;
-    this.shakeY = off.y;
+    // The shake still decays on its own clock when motion is reduced; only the drawn offset is
+    // scaled away, so turning the setting back on mid-fight does not release a stored kick.
+    const k = shakeScale(reducedMotion());
+    this.shakeX = off.x * k;
+    this.shakeY = off.y * k;
     if (this.seenFrame) {
       this.simElapsed += this.app.ticker.deltaMS;
       this.interpolate(alphaFor(this.simElapsed));
@@ -397,7 +401,7 @@ export class Arena {
     // Sparks
     this.fx.clear();
     if (this.flash > 0) {
-      this.fx.rect(-40, -40, VIEW_W + 80, VIEW_H + 80).fill({ color: 0xffffff, alpha: this.flash * 0.6 });
+      this.fx.rect(-40, -40, VIEW_W + 80, VIEW_H + 80).fill({ color: 0xffffff, alpha: this.flash * 0.6 * flashScale(reducedMotion()) });
       this.flash = stepFlash(this.flash, dt);
     }
     this.sparks = stepSparks(this.sparks, dt);

@@ -1,4 +1,5 @@
 import { CPU_DIFFICULTIES, type CpuDifficulty } from './worker/cpu.js';
+import { MOTION_PREFS, type MotionPref } from './ui/motion.js';
 
 /** Persisted player preferences that are not control bindings. */
 const INPUT_DELAY_KEY = 'gamep2p.inputDelay.v1';
@@ -158,4 +159,21 @@ export function saveMusicVolume(v: number, storage: Pick<Storage, 'setItem'> = l
 export function musicGain(step: number): number {
   const s = clampMusicVolume(step);
   return s === 0 ? 0 : 0.6 * Math.pow(s / MUSIC_VOLUME_MAX, 2);
+}
+
+const MOTION_KEY = 'gamep2p.motion.v1';
+
+/** Motion preference: `auto` follows the OS, `full`/`reduced` override it. */
+export function clampMotion(v: unknown): MotionPref {
+  return MOTION_PREFS.includes(v as MotionPref) ? (v as MotionPref) : 'auto';
+}
+
+export function loadMotion(storage: Pick<Storage, 'getItem'> = localStorage): MotionPref {
+  return clampMotion(storage.getItem(MOTION_KEY));
+}
+
+export function saveMotion(v: unknown, storage: Pick<Storage, 'setItem'> = localStorage): MotionPref {
+  const m = clampMotion(v);
+  storage.setItem(MOTION_KEY, m);
+  return m;
 }

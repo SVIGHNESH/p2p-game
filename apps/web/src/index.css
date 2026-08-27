@@ -62,3 +62,13 @@ div.settings-focus::before { content: ''; position: absolute; left: -14px; top: 
 /* A table row cannot take a ::before box without breaking cell layout, so the rail is a cell shadow. */
 tr.settings-focus td { color: #fff; }
 tr.settings-focus td:first-child { box-shadow: inset 3px 0 0 var(--color-gold); padding-left: 10px; }
+
+/* Reduced motion (ui/motion.ts): the pulsing badge, the health-bar slides and the menu-item nudge
+   are decoration, so they hold still. Colour and opacity feedback stays - only movement stops. */
+html[data-motion='reduced'] .super-ready { animation: none; opacity: 1; }
+html[data-motion='reduced'] .hp-ghost, html[data-motion='reduced'] .hp-fill { transition: none; }
+html[data-motion='reduced'] .menu-item { transition: color 0.15s; }
+html[data-motion='reduced'] .menu-item.active { transform: none; }
+/* scrollIntoView({block:'nearest'}) parks a focused row flush against the viewport edge; a scroll
+   margin keeps a little air (and the row's second description line) visible. */
+[data-row] { scroll-margin: 4vh 0; }

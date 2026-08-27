@@ -433,3 +433,24 @@ test('settings are fully navigable from the keyboard', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(page.getByText('Local Versus')).toBeVisible();
 });
+
+test('the motion setting overrides the OS and survives a reload', async ({ page }) => {
+  await openTitle(page);
+  const html = page.locator('html');
+  // Chromium defaults to full motion, so `auto` resolves to full.
+  await expect(html).toHaveAttribute('data-motion', 'full');
+  await chooseMenu(page, MENU.settings);
+  const pref = page.getByTestId('motion-pref');
+  await expect(pref).toHaveText('AUTO (FULL)');
+  // Motion is the last row: 8 bindings + delay, sfx, music, hitboxes, resolution.
+  for (let i = 0; i < 13; i++) await page.keyboard.press('ArrowDown');
+  await expect(page.getByTestId('settings-hint')).toHaveAttribute('data-cursor', '13');
+  await page.keyboard.press('ArrowRight');
+  await expect(pref).toHaveText('FULL');
+  await page.keyboard.press('ArrowRight');
+  await expect(pref).toHaveText('REDUCED');
+  // Applied on the spot, not on the next reload.
+  await expect(html).toHaveAttribute('data-motion', 'reduced');
+  await page.reload();
+  await expect(html).toHaveAttribute('data-motion', 'reduced');
+});

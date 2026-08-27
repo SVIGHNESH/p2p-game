@@ -266,14 +266,19 @@ Screens:
    Pause is offline-only: online shares its clock with the peer (`Esc` there is the forfeit confirm) and replay playback has its own Space/step transport, and it is refused once the match is decided so it cannot stall the results hand-off.
    Test hooks: `data-testid=pause-menu` / `pause-resume` / `pause-quit`, and the arena host's `data-frame` (the sim's own frame counter) which must not move while paused.
 7. **Results** - winner / Desync state, rematch vote (both accept; status line shows the peer's vote), download replay (local and online), back to title.
-8. **Settings** - controls, input delay, audio, music, show hitboxes, resolution scale.
-   Settings is keyboard- and gamepad-navigable like every other screen: `apps/web/src/ui/settingsNav.ts` is the pure cursor model - one flat row list (the eight rebindable actions, then the five option rows), wrapping vertical movement, and `settingsEdit` mapping a navigation press to the edit it performs.
+8. **Settings** - controls, input delay, audio, music, show hitboxes, resolution scale, motion.
+   Settings is keyboard- and gamepad-navigable like every other screen: `apps/web/src/ui/settingsNav.ts` is the pure cursor model - one flat row list (the eight rebindable actions, then the six option rows), wrapping vertical movement, and `settingsEdit` mapping a navigation press to the edit it performs.
    W/S or up/down move the cursor and scroll the focused row into view; on a binding row A/D switch player column and Enter starts the rebind (the next key is captured, Esc cancels); on an option row A/D adjust the value, Enter raises it and the hitbox switch toggles on any of them.
    Only those keys are intercepted, so a rebind can still capture any other key, and the mouse controls (click a key cell, the +/- steppers) are unchanged.
    Show hitboxes (`gamep2p.showHitboxes.v1`, default off) draws hurt/hit/push boxes in local, online and replay fights; training always draws them.
    `F1` toggles the overlay during any fight and, outside training, saves the new value.
    Resolution scale (`gamep2p.renderScale.v1`, default `0` = auto) sets the Pixi renderer resolution for the 1280x720 logical view: auto follows `devicePixelRatio` capped at 2, otherwise one of 50 / 75 / 100 / 150 / 200 %.
    It is read when a fight mounts, so a change applies to the next fight; the arena host exposes `data-resolution` for tests.
+   Motion (`gamep2p.motion.v1`, default `auto`) is the accessibility switch for the game's juice: `auto` follows the OS `prefers-reduced-motion`, `full` and `reduced` override it in either direction.
+   `apps/web/src/ui/motion.ts` is the pure model - the resolve, the cycle, and the multipliers - plus the one resolved boolean the Pixi ticker reads, since the arena is built once per fight and could not see a React prop change.
+   Reduced motion zeroes the screen shake (a small shake is still the whole viewport moving, which is the thing that triggers motion sensitivity), dims the full-screen impact flash to a quarter rather than removing it, drops the zoom from the screen transition in favour of a shorter cross-fade, and stills the pulsing super badge, the health-bar slide and the menu-item nudge via `html[data-motion='reduced']` CSS.
+   Everything else is untouched: hitstop, sparks, sound and the simulation itself are identical, so the setting never changes how a match plays.
+   `App` resolves it on mount, on an OS change and on a Settings bump (which dispatches `gamep2p:motion`), and mirrors it onto `<html data-motion>` for the CSS and for tests.
    Audio (`gamep2p.sfxVolume.v1`, integer 0..10, default 7, gain = (step/10)^2) sets the SFX volume; 0 mutes and skips synthesis.
    SFX are synthesised with WebAudio (no assets) in `apps/web/src/audio/sfx.ts` for hit (heavy = damage >= 90), block, whiff, throw, KO, round start, jump, land and dash.
    Rollback safety: each (frame, type, player) key plays at most once per match, so frames re-simulated after a rollback never repeat a sound; mispredicted sounds are not retracted.
