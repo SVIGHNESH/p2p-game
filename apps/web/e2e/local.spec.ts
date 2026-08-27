@@ -301,3 +301,28 @@ test('Esc pauses a local match, freezing the sim clock, and resume continues it'
   expect(resumed).toBeGreaterThan(baseline * 0.5);
   expect(resumed).toBeLessThan(baseline * 1.5);
 });
+
+test('training: the CPU dummy fights back', async ({ page }) => {
+  await openTitle(page);
+  await startLocal(page, MENU.training);
+  await expectFightStarted(page);
+  const badge = page.getByTestId('training-badge');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
+  await expect(badge).toHaveAttribute('data-dummy', 'cpu');
+  // Training refills both bars after 60 neutral frames, so sample in-page for the low-water mark
+  // rather than reading the bar once at the end (see notes: CDP polling misses sub-second state).
+  await page.evaluate(() => {
+    (window as unknown as { __minHp: number }).__minHp = 1;
+    setInterval(() => {
+      const el = document.querySelector('.hp-fill');
+      const v = el ? Number(el.getAttribute('data-hp')) : 1;
+      const w = window as unknown as { __minHp: number };
+      if (Number.isFinite(v) && v < w.__minHp) w.__minHp = v;
+    }, 16);
+  });
+  // P1 stands still: the CPU has to close the gap and land something on its own.
+  await page.waitForTimeout(9000);
+  const minHp = await page.evaluate(() => (window as unknown as { __minHp: number }).__minHp);
+  expect(minHp).toBeLessThan(1);
+  await page.screenshot({ path: 'test-results/training-cpu.png' });
+});

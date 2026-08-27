@@ -2,8 +2,8 @@ import type { SimEvent } from '@gamep2p/sim';
 import type { Replay, StallReason } from '@gamep2p/netcode';
 
 /** Training dummy behaviour; `manual` hands P2 back to its keyboard/pad bindings. */
-export type DummyMode = 'stand' | 'crouch' | 'block' | 'crouch-block' | 'manual';
-export const DUMMY_MODES: DummyMode[] = ['stand', 'crouch', 'block', 'crouch-block', 'manual'];
+export type DummyMode = 'stand' | 'crouch' | 'block' | 'crouch-block' | 'cpu' | 'manual';
+export const DUMMY_MODES: DummyMode[] = ['stand', 'crouch', 'block', 'crouch-block', 'cpu', 'manual'];
 
 /** Main thread -> worker. */
 export type ToWorker =

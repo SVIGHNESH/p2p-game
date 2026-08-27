@@ -1,5 +1,6 @@
 import { IN_DOWN, IN_LEFT, IN_RIGHT, MAX_HP, ROUND_FRAMES, P1_BASE, P2_BASE, P_FACING, P_HP, P_STATE, S_FRAME, S_TIMER, type SimEvent } from '@gamep2p/sim';
 import type { DummyMode } from './messages.js';
+import { Cpu } from './cpu.js';
 
 /** Frames both fighters must spend in neutral before health refills. */
 export const REFILL_AFTER = 60;
@@ -32,6 +33,8 @@ export class Training {
   advantage: number | null = null;
   advantageSeq = 0;
   private pending: Pending | null = null;
+  /** Drives the `cpu` dummy mode; deterministic and fed only the snapshot. */
+  private cpu = new Cpu();
 
   /** Runs before a frame; returns the inputs to step with. */
   before(s: Int32Array, live: readonly [number, number]): [number, number] {
@@ -41,6 +44,7 @@ export class Training {
       s[P2_BASE + P_HP] = MAX_HP;
     }
     if (this.dummy === 'manual') return [live[0], live[1]];
+    if (this.dummy === 'cpu') return [live[0], this.cpu.step(s, 1)];
     const away = s[P2_BASE + P_FACING] === 1 ? IN_LEFT : IN_RIGHT;
     const p2 = this.dummy === 'crouch' ? IN_DOWN : this.dummy === 'block' ? away : this.dummy === 'crouch-block' ? away | IN_DOWN : 0;
     return [live[0], p2];
