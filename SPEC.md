@@ -253,6 +253,9 @@ Screens:
    The arena host exposes `data-sfx` (enabled) and `data-sfx-played` (count) for tests.
 
 Rendering: 1280x720 logical, scaled to fit, 60 fps.
+The sim advances at a fixed 60 Hz in the Worker while the display ticks at the monitor's rate, so the renderer interpolates between the last two snapshots (`src/render/interp.ts`): each ticker frame places the fighters, their boxes, the projectiles and the parallax camera `elapsed / 16.67 ms` of the way from the previous sim frame to the current one, clamped to 1 when the sim stalls.
+Two snapshots more than `SNAP_DIST` (90 px) apart are a teleport (round reset, throw warp) and snap instead of smearing.
+Poses, hitboxes and every other geometry are still generated once per sim frame from the snapshot alone, so this is purely where things are drawn, never what: rollback and replay determinism are untouched, at the cost of drawing up to one frame behind the newest snapshot.
 Fighters are procedural articulated figures (`src/render/pose.ts` + `Arena.drawFighter`), not sprites: a pure `poseFor(input, character)` maps the sim state (state, frames in state, height, vertical speed, crouch, stun flags, current move) to joint positions (head, neck, hip, hands, feet, bend hints, lean), and the arena strokes two-segment limbs, torso and head in the player colour with darker back limbs.
 Every pose is a function of the snapshot only (no clocks), so rollbacks and replays draw identical figures; idle breathes and walking cycles off `P_STATE_T`.
 Attacks aim the striking limb (hand for `LP`/`RP`, foot for `LK`/`RK`) at the move's hitbox centre: wound back during startup, on target during active frames, easing home over recovery, so the figure can never disagree with the frame data.

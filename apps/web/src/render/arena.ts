@@ -5,6 +5,7 @@ import {
 } from '@gamep2p/sim';
 import { clampStage, STAGES, stageRng, type StageDef } from './stages.js';
 import { buildFor, poseFor, poseInputFromState, type Build, type Pt } from './pose.js';
+import { alphaFor, lerpPos } from './interp.js';
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
@@ -14,6 +15,9 @@ const P2 = 0x3b82ff;
 const GOLD = 0xf5c542;
 
 const enum St { Idle = 0, Walk, Crouch, Jump, Attack, Hitstun, Blockstun, Knockdown, Getup, Dash, Backdash, Throwing, Thrown, KO, Win }
+
+interface Pos { x: number; y: number }
+interface ProjDraw { x: number; y: number; color: number }
 
 interface Spark { x: number; y: number; vx: number; vy: number; life: number; max: number; color: number; size: number }
 
@@ -29,7 +33,7 @@ export class Arena {
   /** Camera x in world units; the parallax layers slide against it. */
   private camX = VIEW_W / 2;
   private readonly fighters = [new Graphics(), new Graphics()];
-  private readonly boxes = new Graphics();
+  private readonly boxes = [new Graphics(), new Graphics()];
   private readonly fx = new Graphics();
   private readonly projectiles = new Graphics();
   private readonly banner: Text;
@@ -38,6 +42,14 @@ export class Arena {
   private flash = 0;
   private lastFrame = -1;
   private lastPhase = -1;
+  // Render interpolation: positions of the last two sim frames plus the time since the newer one.
+  private prevPos: [Pos, Pos] = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
+  private curPos: [Pos, Pos] = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
+  private prevProj: ProjDraw[] = [];
+  private curProj: ProjDraw[] = [];
+  private prevCam = VIEW_W / 2;
+  private simElapsed = 0;
+  private seenFrame = false;
   showBoxes = false;
   private chars: [Character, Character] | null = null;
 
@@ -52,7 +64,7 @@ export class Arena {
     await this.app.init({ width: VIEW_W, height: VIEW_H, background: 0x0b0d12, antialias: true, resolution, autoDensity: true });
     host.appendChild(this.app.canvas);
     this.drawBackground();
-    this.world.addChild(this.bg, this.parallax, this.floor, this.projectiles, this.fighters[0]!, this.fighters[1]!, this.boxes, this.fx);
+    this.world.addChild(this.bg, this.parallax, this.floor, this.projectiles, this.fighters[0]!, this.fighters[1]!, this.boxes[0]!, this.boxes[1]!, this.fx);
     this.app.stage.addChild(this.world, this.banner);
     this.app.ticker.add(() => this.cosmetic());
   }
@@ -133,8 +145,8 @@ export class Arena {
   }
 
   /** Slide each silhouette layer against the camera by its depth; nearer layers move more. */
-  private updateParallax(): void {
-    const dx = this.camX - VIEW_W / 2;
+  private updateParallax(camX = this.camX): void {
+    const dx = camX - VIEW_W / 2;
     this.stageDef.layers.forEach((layer, i) => {
       const lg = this.layers[i];
       if (lg) lg.position.x = -dx * layer.depth;
@@ -147,21 +159,26 @@ export class Arena {
     for (const e of events) this.onEvent(e, s);
     // Camera follows the midpoint of the fighters; only the parallax backdrop reacts (the view itself is fixed).
     const mid = (s[pbase(0) + P_X]! + s[pbase(1) + P_X]!) / 128;
+    this.prevCam = this.camX;
     this.camX += (mid - this.camX) * 0.15;
-    this.updateParallax();
     this.lastFrame = s[0]!;
-    this.projectiles.clear();
+    // Snapshot the projectiles so the ticker can draw them between sim frames.
+    this.prevProj = this.curProj;
+    const proj: ProjDraw[] = [];
     for (let i = 0; i < MAX_PROJ; i++) {
       const b = PROJ_BASE + i * PROJ_SIZE;
       if (!s[b + PR_ACTIVE]) continue;
-      const x = s[b + PR_X]! / 64;
-      const y = FLOOR - s[b + PR_Y]! / 64;
-      const col = s[b + PR_OWNER] === 0 ? P1 : P2;
-      this.projectiles.circle(x, y, 18).fill({ color: col, alpha: 0.35 });
-      this.projectiles.circle(x, y, 10).fill({ color: 0xffffff });
+      proj.push({ x: s[b + PR_X]! / 64, y: FLOOR - s[b + PR_Y]! / 64, color: s[b + PR_OWNER] === 0 ? P1 : P2 });
     }
-    this.boxes.clear();
+    this.curProj = proj;
+    this.prevPos = this.seenFrame ? this.curPos : [{ ...this.curPos[0] }, { ...this.curPos[1] }];
+    this.curPos = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
     for (let p = 0 as 0 | 1; p < 2; p = (p + 1) as 0 | 1) this.drawFighter(s, p);
+    if (!this.seenFrame) { this.prevPos = [{ ...this.curPos[0] }, { ...this.curPos[1] }]; this.prevCam = this.camX; this.prevProj = this.curProj; }
+    this.seenFrame = true;
+    this.simElapsed = 0;
+    // Draw at the older snapshot; the ticker walks forward from here to the new one.
+    this.interpolate(0);
     const hitstop = s[S_HITSTOP]!;
     this.world.scale.set(hitstop > 0 ? 1.004 : 1);
     // Phase transitions drive the intro banner; the sim's round_start fires at pre-round start.
@@ -188,7 +205,7 @@ export class Arena {
     const pose = poseFor(inp, ch);
 
     g.clear();
-    g.position.set(x, y);
+    this.curPos[p] = { x, y };
     g.scale.x = facing;
     // Shadow shrinks as the fighter rises.
     const air = Math.max(0, FLOOR - y);
@@ -225,14 +242,16 @@ export class Arena {
       const bottom = pose.down ? -10 : -8;
       g.roundRect(build.shoulder + 6, top, 10, bottom - top, 4).fill({ color: GOLD, alpha: 0.9 });
     }
+    // Boxes live in the fighter's own space so they ride the same interpolated position.
+    const bx = this.boxes[p]!;
+    bx.clear();
     if (this.showBoxes) {
       const hu = hurtbox(s, p, ch);
-      const bx = this.boxes;
-      const fx = (lx: number, lw: number) => (facing === 1 ? x + lx : x - lx - lw);
-      bx.rect(fx(hu.x, hu.w), y - hu.y - hu.h, hu.w, hu.h).stroke({ color: 0x3bff8a, width: 2, alpha: 0.9 });
+      const fx = (lx: number, lw: number) => (facing === 1 ? lx : -lx - lw);
+      bx.rect(fx(hu.x, hu.w), -hu.y - hu.h, hu.w, hu.h).stroke({ color: 0x3bff8a, width: 2, alpha: 0.9 });
       const pb = ch.pushbox;
-      bx.rect(fx(pb.x, pb.w), y - pb.y - pb.h, pb.w, pb.h).stroke({ color: 0xffffff, width: 1, alpha: 0.35 });
-      if (mv) bx.rect(fx(mv.hitbox.x, mv.hitbox.w), y - mv.hitbox.y - mv.hitbox.h, mv.hitbox.w, mv.hitbox.h).fill({ color: 0xff3b3b, alpha: 0.35 }).stroke({ color: 0xff3b3b, width: 2 });
+      bx.rect(fx(pb.x, pb.w), -pb.y - pb.h, pb.w, pb.h).stroke({ color: 0xffffff, width: 1, alpha: 0.35 });
+      if (mv) bx.rect(fx(mv.hitbox.x, mv.hitbox.w), -mv.hitbox.y - mv.hitbox.h, mv.hitbox.w, mv.hitbox.h).fill({ color: 0xff3b3b, alpha: 0.35 }).stroke({ color: 0xff3b3b, width: 2 });
     }
   }
 
@@ -275,6 +294,29 @@ export class Arena {
     }
   }
 
+  /**
+   * Place the fighters, their boxes, the projectiles and the parallax camera `a` of the way from the
+   * previous sim frame to the current one. Purely cosmetic; drawn geometry is not re-generated.
+   */
+  private interpolate(a: number): void {
+    for (let p = 0 as 0 | 1; p < 2; p = (p + 1) as 0 | 1) {
+      const prev = this.prevPos[p]!;
+      const cur = this.curPos[p]!;
+      const { x, y } = lerpPos(prev.x, prev.y, cur.x, cur.y, a);
+      this.fighters[p]!.position.set(x, y);
+      this.boxes[p]!.position.set(x, y);
+    }
+    this.projectiles.clear();
+    for (let i = 0; i < this.curProj.length; i++) {
+      const cur = this.curProj[i]!;
+      const prev = this.prevProj[i] ?? cur;
+      const { x, y } = lerpPos(prev.x, prev.y, cur.x, cur.y, a);
+      this.projectiles.circle(x, y, 18).fill({ color: cur.color, alpha: 0.35 });
+      this.projectiles.circle(x, y, 10).fill({ color: 0xffffff });
+    }
+    this.updateParallax(this.prevCam + (this.camX - this.prevCam) * a);
+  }
+
   private bannerT = 0;
   private showBanner(text: string, frames: number): void {
     this.banner.text = text;
@@ -296,6 +338,10 @@ export class Arena {
   /** Runs on the render ticker (display rate), independent of sim frames. */
   private cosmetic(): void {
     const dt = this.app.ticker.deltaTime;
+    if (this.seenFrame) {
+      this.simElapsed += this.app.ticker.deltaMS;
+      this.interpolate(alphaFor(this.simElapsed));
+    }
     // Screen shake decays; offset is applied to the world container only.
     if (this.shake > 0) {
       this.world.position.set((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake * 0.6);
