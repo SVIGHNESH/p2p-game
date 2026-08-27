@@ -133,7 +133,12 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
 - 2 characters at launch: **Kael** (rushdown) and **Brak** (grappler), 4 stretch.
 - Best of 3 rounds, 99 s rounds, sudden death on double KO.
 - Inputs: 4 directions + 4 attack buttons (LP, RP, LK, RK) + throw (LP+RP). Naming is internal; rename before any public release.
-- Move list per character: ~12 normals, 4-6 specials, 1 throw, 1 "burst" super at <25% health.
+- Move list per character: 10 normals (8 ground, 2 air), 3 motion specials, 1 throw, 1 "burst" super at <25% health.
+- Motion inputs (`packages/sim/src/sim.ts`): each frame the sim shifts the player's relative direction (forward/back/down/up bits, so motions read the same on either side) into a 24-frame history (`P_DIR_HIST0..2`, one nibble per frame, `MOTION_WINDOW` = 24).
+  A move whose `motion` list is non-empty only matches when its directions appear in order (gaps allowed) inside that window; the match scores above any plain-direction move on the same button, and starting any move clears the history so one motion feeds exactly one special.
+  Specials use `dir: "any"`, so the direction held at the button press is irrelevant.
+  Kael: `blitz_rush` (down, downforward, forward + LP, advancing mid), `rising_dragon` (forward, down, downforward + RP, launcher), `tornado_kick` (down, downback, back + LK).
+  Brak: `boulder_toss` (down, downforward, forward + RP, projectile), `quake_stomp` (down, downback, back + RK, low knockdown), `goring_charge` (back, forward + LP, long-range knockdown).
 - Keyboard default (WASD + UIJK) and gamepad; remappable, saved in localStorage.
 - Local versus (one keyboard or two pads), Training (dummy, hitbox overlay, input display, replay playback).
 - Training rules (applied by the Worker around `step()`, never inside the sim): the round clock is pinned to 99 s, both health bars refill once both fighters have been in neutral (idle/walk/crouch, no stun) for 60 consecutive frames, and `Tab` cycles the P2 dummy through stand / crouch / block / crouch block / manual (manual hands P2 back to its own bindings; block holds away from P1 based on the dummy's facing).

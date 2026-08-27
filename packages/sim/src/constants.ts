@@ -27,6 +27,8 @@ export const THROW_TECH_WINDOW = 8;
 export const THROW_RANGE = fp(70);
 export const CANCEL_LOCKOUT = 0;
 export const INPUT_BUFFER = 4;
+/** Frames of direction history a motion input (e.g. down, downforward, forward) may span. */
+export const MOTION_WINDOW = 24;
 
 /** Damage scaling by combo hit index (0-based), percent. */
 export const SCALING = [100, 80, 70, 60, 50] as const;

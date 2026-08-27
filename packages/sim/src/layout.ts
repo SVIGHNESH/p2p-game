@@ -46,6 +46,11 @@ export const P_BUF_MOVE = 21; // buffered move index during recovery, -1 none
 export const P_BUF_T = 22; // buffer lifetime
 export const P_TAP_DIR = 23; // last tapped relative dir (1 fwd, -1 back) for double-tap dash
 export const P_TAP_T = 24; // frames left to accept the second tap
+// Relative-direction history for motion inputs: one nibble per frame (relDir bits), newest in the low nibble of
+// P_DIR_HIST0, oldest in the high nibble of P_DIR_HIST2 (MOTION_WINDOW = 24 frames). Cleared when a move starts.
+export const P_DIR_HIST0 = 25;
+export const P_DIR_HIST1 = 26;
+export const P_DIR_HIST2 = 27;
 export const PLAYER_SIZE = 32;
 
 export const P1_BASE = GLOBAL_SIZE;

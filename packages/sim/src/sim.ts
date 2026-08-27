@@ -75,6 +75,8 @@ export function step(s: Int32Array, inputs: Inputs, chars: Chars, emit: EventSin
   // During RoundEnd the loser keeps falling but no new actions happen; feed neutral input.
   const in0 = live ? inputs[0] & I.IN_MASK : 0;
   const in1 = live ? inputs[1] & I.IN_MASK : 0;
+  recordDir(s, 0, in0);
+  recordDir(s, 1, in1);
 
   if (s[L.S_HITSTOP]! > 0) {
     s[L.S_HITSTOP] = s[L.S_HITSTOP]! - 1;
@@ -110,6 +112,38 @@ function recordPrev(s: Int32Array, inputs: Inputs): void {
 }
 
 // ---------------------------------------------------------------- helpers
+
+/** Shift this frame's relative direction into the player's 24-frame motion history. */
+function recordDir(s: Int32Array, p: 0 | 1, input: number): void {
+  const b = L.pbase(p);
+  const rel = relDir(input, s[b + L.P_FACING]!);
+  const h0 = s[b + L.P_DIR_HIST0]!, h1 = s[b + L.P_DIR_HIST1]!;
+  s[b + L.P_DIR_HIST2] = ((s[b + L.P_DIR_HIST2]! << 4) | (h1 >>> 28)) | 0;
+  s[b + L.P_DIR_HIST1] = ((h1 << 4) | (h0 >>> 28)) | 0;
+  s[b + L.P_DIR_HIST0] = ((h0 << 4) | rel) | 0;
+}
+
+function clearDirHistory(s: Int32Array, b: number): void {
+  s[b + L.P_DIR_HIST0] = 0; s[b + L.P_DIR_HIST1] = 0; s[b + L.P_DIR_HIST2] = 0;
+}
+
+/** Relative direction recorded `age` frames ago (0 = this frame). */
+function dirAt(s: Int32Array, b: number, age: number): number {
+  const word = s[b + L.P_DIR_HIST0 + (age >>> 3)]!;
+  return (word >>> ((age & 7) * 4)) & 0xf;
+}
+
+/**
+ * True when the motion's directions appear in order (gaps allowed) within the last MOTION_WINDOW frames,
+ * ending with the final direction at or before the current frame. Scanned newest to oldest.
+ */
+function motionMatches(s: Int32Array, b: number, motion: Move['motion']): boolean {
+  let k = motion.length - 1;
+  for (let age = 0; age < C.MOTION_WINDOW && k >= 0; age++) {
+    if (dirMatches(motion[k]!, dirAt(s, b, age))) k--;
+  }
+  return k < 0;
+}
 
 function isActionableGround(st: number): boolean {
   return st === PState.Idle || st === PState.Walk || st === PState.Crouch;
@@ -174,8 +208,10 @@ function findMove(s: Int32Array, p: 0 | 1, input: number, ch: Character, air: bo
     if (!dirMatches(m.dir, rel)) continue;
     if (m.requiresHpBelowPct !== undefined && hp * 100 > C.MAX_HP * m.requiresHpBelowPct) continue;
     if (cancelFrom && !cancelFrom.cancelInto.includes(m.name)) continue;
+    if (m.motion.length > 0 && !motionMatches(s, b, m.motion)) continue;
     const buttons = mask === I.IN_LP || mask === I.IN_RP || mask === I.IN_LK || mask === I.IN_RK ? 1 : 2;
-    const score = buttons * 10 + dirSpecificity[m.dir];
+    // Motions outrank any plain direction so a special never loses to the normal on the same button.
+    const score = buttons * 10 + dirSpecificity[m.dir] + m.motion.length * 4;
     if (score > bestScore) { bestScore = score; best = i; }
   }
   return best;
@@ -190,6 +226,7 @@ function startMove(s: Int32Array, p: 0 | 1, idx: number): void {
   s[b + L.P_BUF_MOVE] = -1;
   s[b + L.P_BUF_T] = 0;
   s[b + L.P_CROUCH] = 0;
+  clearDirHistory(s, b); // one motion = one special
 }
 
 function bufferPress(s: Int32Array, p: 0 | 1, input: number, ch: Character): void {

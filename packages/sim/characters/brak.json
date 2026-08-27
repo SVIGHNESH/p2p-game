@@ -1,34 +1,366 @@
 {
-  "id": "brak", "name": "Brak", "archetype": "grappler",
-  "walkSpeed": 3, "backSpeed": 2, "dashSpeed": 8, "dashFrames": 14, "backdashSpeed": 7, "backdashFrames": 16,
-  "jumpVel": 13, "jumpFwd": 4,
-  "standHurtbox": { "x": -28, "y": 0, "w": 56, "h": 170 },
-  "crouchHurtbox": { "x": -30, "y": 0, "w": 60, "h": 115 },
-  "airHurtbox": { "x": -30, "y": 10, "w": 60, "h": 140 },
-  "pushbox": { "x": -26, "y": 0, "w": 52, "h": 170 },
-  "throwDamage": 200, "throwStartup": 8, "throwRecovery": 24,
+  "id": "brak",
+  "name": "Brak",
+  "archetype": "grappler",
+  "walkSpeed": 3,
+  "backSpeed": 2,
+  "dashSpeed": 8,
+  "dashFrames": 14,
+  "backdashSpeed": 7,
+  "backdashFrames": 16,
+  "jumpVel": 13,
+  "jumpFwd": 4,
+  "standHurtbox": {
+    "x": -28,
+    "y": 0,
+    "w": 56,
+    "h": 170
+  },
+  "crouchHurtbox": {
+    "x": -30,
+    "y": 0,
+    "w": 60,
+    "h": 115
+  },
+  "airHurtbox": {
+    "x": -30,
+    "y": 10,
+    "w": 60,
+    "h": 140
+  },
+  "pushbox": {
+    "x": -26,
+    "y": 0,
+    "w": 52,
+    "h": 170
+  },
+  "throwDamage": 200,
+  "throwStartup": 8,
+  "throwRecovery": 24,
   "moves": [
-    { "name": "jab", "cmd": "LP", "startup": 6, "active": 2, "recovery": 10, "damage": 50, "hitstun": 15, "blockstun": 9, "hitstop": 4, "pushback": 8, "level": "high",
-      "hitbox": { "x": 25, "y": 110, "w": 55, "h": 35 }, "cancelWindow": [6, 10], "cancelInto": ["club", "lariat"] },
-    { "name": "club", "cmd": "RP", "startup": 13, "active": 4, "recovery": 20, "damage": 130, "hitstun": 26, "blockstun": 14, "hitstop": 9, "pushback": 16, "level": "mid",
-      "hitbox": { "x": 20, "y": 70, "w": 75, "h": 70 }, "cancelWindow": [13, 18], "cancelInto": ["lariat", "burst"] },
-    { "name": "overhead", "cmd": "RP", "dir": "forward", "startup": 18, "active": 4, "recovery": 22, "damage": 140, "hitstun": 28, "blockstun": 12, "hitstop": 10, "pushback": 14, "level": "mid", "knockdown": true,
-      "hitbox": { "x": 15, "y": 60, "w": 80, "h": 90 }, "advance": 26 },
-    { "name": "shin_kick", "cmd": "LK", "dir": "down", "startup": 8, "active": 3, "recovery": 14, "damage": 60, "hitstun": 15, "blockstun": 9, "pushback": 8, "level": "low",
-      "hitbox": { "x": 25, "y": 0, "w": 70, "h": 30 } },
-    { "name": "stomp", "cmd": "RK", "dir": "down", "startup": 14, "active": 5, "recovery": 26, "damage": 100, "hitstun": 22, "blockstun": 12, "hitstop": 8, "pushback": 10, "level": "low", "knockdown": true,
-      "hitbox": { "x": 20, "y": 0, "w": 90, "h": 25 } },
-    { "name": "boot", "cmd": "RK", "startup": 12, "active": 4, "recovery": 22, "damage": 120, "hitstun": 24, "blockstun": 14, "hitstop": 8, "pushback": 24, "level": "mid",
-      "hitbox": { "x": 25, "y": 70, "w": 85, "h": 50 } },
-    { "name": "lariat", "cmd": "LK", "dir": "forward", "startup": 14, "active": 6, "recovery": 30, "damage": 150, "hitstun": 32, "blockstun": 14, "hitstop": 10, "pushback": 12, "launch": 14, "level": "mid",
-      "hitbox": { "x": 0, "y": 80, "w": 100, "h": 60 }, "advance": 40 },
-    { "name": "air_stomp", "cmd": "RK", "air": true, "ground": false, "startup": 7, "active": 8, "recovery": 12, "damage": 110, "hitstun": 24, "blockstun": 14, "pushback": 10, "level": "high",
-      "hitbox": { "x": -10, "y": 0, "w": 70, "h": 50 } },
-    { "name": "air_hammer", "cmd": "RP", "air": true, "ground": false, "startup": 6, "active": 5, "recovery": 10, "damage": 90, "hitstun": 20, "blockstun": 12, "pushback": 8, "level": "high",
-      "hitbox": { "x": 10, "y": 40, "w": 60, "h": 50 } },
-    { "name": "charge", "cmd": "LP", "dir": "forward", "startup": 16, "active": 4, "recovery": 24, "damage": 120, "hitstun": 26, "blockstun": 14, "hitstop": 10, "pushback": 30, "level": "mid", "knockdown": true,
-      "hitbox": { "x": 10, "y": 60, "w": 70, "h": 90 }, "advance": 90 },
-    { "name": "burst", "cmd": "LK+RK", "startup": 10, "active": 8, "recovery": 44, "damage": 300, "hitstun": 44, "blockstun": 22, "hitstop": 16, "pushback": 50, "launch": 18, "level": "mid", "requiresHpBelowPct": 25,
-      "hitbox": { "x": -10, "y": 20, "w": 130, "h": 130 }, "advance": 30 }
+    {
+      "name": "jab",
+      "cmd": "LP",
+      "startup": 6,
+      "active": 2,
+      "recovery": 10,
+      "damage": 50,
+      "hitstun": 15,
+      "blockstun": 9,
+      "hitstop": 4,
+      "pushback": 8,
+      "level": "high",
+      "hitbox": {
+        "x": 25,
+        "y": 110,
+        "w": 55,
+        "h": 35
+      },
+      "cancelWindow": [
+        6,
+        10
+      ],
+      "cancelInto": [
+        "club",
+        "lariat"
+      ]
+    },
+    {
+      "name": "club",
+      "cmd": "RP",
+      "startup": 13,
+      "active": 4,
+      "recovery": 20,
+      "damage": 130,
+      "hitstun": 26,
+      "blockstun": 14,
+      "hitstop": 9,
+      "pushback": 16,
+      "level": "mid",
+      "hitbox": {
+        "x": 20,
+        "y": 70,
+        "w": 75,
+        "h": 70
+      },
+      "cancelWindow": [
+        13,
+        18
+      ],
+      "cancelInto": [
+        "lariat",
+        "burst",
+        "boulder_toss"
+      ]
+    },
+    {
+      "name": "overhead",
+      "cmd": "RP",
+      "dir": "forward",
+      "startup": 18,
+      "active": 4,
+      "recovery": 22,
+      "damage": 140,
+      "hitstun": 28,
+      "blockstun": 12,
+      "hitstop": 10,
+      "pushback": 14,
+      "level": "mid",
+      "knockdown": true,
+      "hitbox": {
+        "x": 15,
+        "y": 60,
+        "w": 80,
+        "h": 90
+      },
+      "advance": 26
+    },
+    {
+      "name": "shin_kick",
+      "cmd": "LK",
+      "dir": "down",
+      "startup": 8,
+      "active": 3,
+      "recovery": 14,
+      "damage": 60,
+      "hitstun": 15,
+      "blockstun": 9,
+      "pushback": 8,
+      "level": "low",
+      "hitbox": {
+        "x": 25,
+        "y": 0,
+        "w": 70,
+        "h": 30
+      }
+    },
+    {
+      "name": "stomp",
+      "cmd": "RK",
+      "dir": "down",
+      "startup": 14,
+      "active": 5,
+      "recovery": 26,
+      "damage": 100,
+      "hitstun": 22,
+      "blockstun": 12,
+      "hitstop": 8,
+      "pushback": 10,
+      "level": "low",
+      "knockdown": true,
+      "hitbox": {
+        "x": 20,
+        "y": 0,
+        "w": 90,
+        "h": 25
+      }
+    },
+    {
+      "name": "boot",
+      "cmd": "RK",
+      "startup": 12,
+      "active": 4,
+      "recovery": 22,
+      "damage": 120,
+      "hitstun": 24,
+      "blockstun": 14,
+      "hitstop": 8,
+      "pushback": 24,
+      "level": "mid",
+      "hitbox": {
+        "x": 25,
+        "y": 70,
+        "w": 85,
+        "h": 50
+      }
+    },
+    {
+      "name": "lariat",
+      "cmd": "LK",
+      "dir": "forward",
+      "startup": 14,
+      "active": 6,
+      "recovery": 30,
+      "damage": 150,
+      "hitstun": 32,
+      "blockstun": 14,
+      "hitstop": 10,
+      "pushback": 12,
+      "launch": 14,
+      "level": "mid",
+      "hitbox": {
+        "x": 0,
+        "y": 80,
+        "w": 100,
+        "h": 60
+      },
+      "advance": 40
+    },
+    {
+      "name": "air_stomp",
+      "cmd": "RK",
+      "air": true,
+      "ground": false,
+      "startup": 7,
+      "active": 8,
+      "recovery": 12,
+      "damage": 110,
+      "hitstun": 24,
+      "blockstun": 14,
+      "pushback": 10,
+      "level": "high",
+      "hitbox": {
+        "x": -10,
+        "y": 0,
+        "w": 70,
+        "h": 50
+      }
+    },
+    {
+      "name": "air_hammer",
+      "cmd": "RP",
+      "air": true,
+      "ground": false,
+      "startup": 6,
+      "active": 5,
+      "recovery": 10,
+      "damage": 90,
+      "hitstun": 20,
+      "blockstun": 12,
+      "pushback": 8,
+      "level": "high",
+      "hitbox": {
+        "x": 10,
+        "y": 40,
+        "w": 60,
+        "h": 50
+      }
+    },
+    {
+      "name": "charge",
+      "cmd": "LP",
+      "dir": "forward",
+      "startup": 16,
+      "active": 4,
+      "recovery": 24,
+      "damage": 120,
+      "hitstun": 26,
+      "blockstun": 14,
+      "hitstop": 10,
+      "pushback": 30,
+      "level": "mid",
+      "knockdown": true,
+      "hitbox": {
+        "x": 10,
+        "y": 60,
+        "w": 70,
+        "h": 90
+      },
+      "advance": 90
+    },
+    {
+      "name": "boulder_toss",
+      "cmd": "RP",
+      "dir": "any",
+      "motion": [
+        "down",
+        "downforward",
+        "forward"
+      ],
+      "startup": 18,
+      "active": 2,
+      "recovery": 30,
+      "damage": 110,
+      "hitstun": 26,
+      "blockstun": 14,
+      "hitstop": 8,
+      "pushback": 26,
+      "level": "mid",
+      "hitbox": {
+        "x": 60,
+        "y": 0,
+        "w": 50,
+        "h": 50
+      },
+      "projectile": {
+        "speed": 7,
+        "life": 100,
+        "y": 70
+      }
+    },
+    {
+      "name": "quake_stomp",
+      "cmd": "RK",
+      "dir": "any",
+      "motion": [
+        "down",
+        "downback",
+        "back"
+      ],
+      "startup": 16,
+      "active": 4,
+      "recovery": 28,
+      "damage": 130,
+      "hitstun": 30,
+      "blockstun": 16,
+      "hitstop": 10,
+      "pushback": 24,
+      "knockdown": true,
+      "level": "low",
+      "hitbox": {
+        "x": 0,
+        "y": 0,
+        "w": 120,
+        "h": 40
+      }
+    },
+    {
+      "name": "goring_charge",
+      "cmd": "LP",
+      "dir": "any",
+      "motion": [
+        "back",
+        "forward"
+      ],
+      "startup": 14,
+      "active": 5,
+      "recovery": 26,
+      "damage": 150,
+      "hitstun": 30,
+      "blockstun": 16,
+      "hitstop": 12,
+      "pushback": 40,
+      "knockdown": true,
+      "level": "mid",
+      "hitbox": {
+        "x": 10,
+        "y": 50,
+        "w": 80,
+        "h": 100
+      },
+      "advance": 140
+    },
+    {
+      "name": "burst",
+      "cmd": "LK+RK",
+      "startup": 10,
+      "active": 8,
+      "recovery": 44,
+      "damage": 300,
+      "hitstun": 44,
+      "blockstun": 22,
+      "hitstop": 16,
+      "pushback": 50,
+      "launch": 18,
+      "level": "mid",
+      "requiresHpBelowPct": 25,
+      "hitbox": {
+        "x": -10,
+        "y": 20,
+        "w": 130,
+        "h": 130
+      },
+      "advance": 30
+    }
   ]
 }
