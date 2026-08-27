@@ -1,5 +1,5 @@
 import { S_HITSTOP, S_PHASE, S_P1_WINS, S_P2_WINS, S_ROUND, S_TIMER, S_MATCH_WINNER, P_HP, P_COMBO, MAX_HP, pbase, parseCharacter, type Character, type SimEvent } from '@gamep2p/sim';
-import type { FromWorker, NetStats, ToWorker } from './worker/messages.js';
+import type { DummyMode, FromWorker, NetStats, ToWorker } from './worker/messages.js';
 import type { PeerLink } from './net/peer.js';
 import { decode, encode, MsgType } from '@gamep2p/protocol';
 import type { Replay } from '@gamep2p/netcode';
@@ -58,7 +58,7 @@ export class LocalMatch {
   private fallback: ReturnType<typeof setInterval> | null = null;
   private lastSent: [number, number] = [-1, -1];
 
-  constructor(p1: CharacterId, p2: CharacterId, seed: number, private readonly h: MatchHandlers) {
+  constructor(p1: CharacterId, p2: CharacterId, seed: number, private readonly h: MatchHandlers, training = false) {
     this.chars = [parseCharacter(CHARACTERS[p1]), parseCharacter(CHARACTERS[p2])];
     this.poller = new InputPoller(loadBindings());
     this.worker = new Worker(new URL('./worker/sim.worker.ts', import.meta.url), { type: 'module' });
@@ -68,7 +68,12 @@ export class LocalMatch {
       else if (m.type === 'replay') this.replayWaiters.splice(0).forEach((w) => w(m.replay));
       else if (m.type === 'error') h.onError(m.message);
     };
-    this.post({ type: 'start', seed, chars: [CHARACTERS[p1], CHARACTERS[p2]], characters: [CHARACTER_IDS.indexOf(p1), CHARACTER_IDS.indexOf(p2)] });
+    this.post({ type: 'start', seed, chars: [CHARACTERS[p1], CHARACTERS[p2]], characters: [CHARACTER_IDS.indexOf(p1), CHARACTER_IDS.indexOf(p2)], training });
+  }
+
+  /** Training: change the P2 dummy's behaviour. */
+  setDummy(dummy: DummyMode): void {
+    this.post({ type: 'training', dummy });
   }
 
   start(): void {

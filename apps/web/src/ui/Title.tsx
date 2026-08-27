@@ -7,7 +7,7 @@ import { pickReplayFile, replayCharacters } from '../replay.js';
 
 const ITEMS = [
   { label: 'Local Versus', hint: 'Two players, one keyboard or two pads' },
-  { label: 'Training', hint: 'Hitboxes on, dummy stands still' },
+  { label: 'Training', hint: 'Hitboxes on, infinite time, Tab sets the dummy' },
   { label: 'Play Online', hint: 'Create a room and share the link' },
   { label: 'Watch Replay', hint: 'Open a downloaded replay file' },
   { label: 'Settings', hint: 'Controls and display' },

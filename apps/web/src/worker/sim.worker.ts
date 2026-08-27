@@ -3,6 +3,9 @@ import { createState, parseCharacter, step, type Chars, type SimEvent } from '@g
 import { Session, type Replay } from '@gamep2p/netcode';
 import { Encoder, decode, MsgType, type Message } from '@gamep2p/protocol';
 import type { FromWorker, NetStats, ToWorker } from './messages.js';
+import { Training } from './training.js';
+
+let training: Training | null = null;
 
 const MS_PER_FRAME = 1000 / 60;
 let state: Int32Array | null = null;
@@ -164,8 +167,10 @@ function loop(): void {
         playbackAt++;
       }
       const events: SimEvent[] = [];
-      step(state, inputs, chars, (e) => events.push(e));
-      localReplay?.inputs.push(inputs[0], inputs[1]);
+      const frameInputs = training ? training.before(state, inputs) : inputs;
+      step(state, frameInputs, chars, (e) => events.push(e));
+      training?.after(state);
+      localReplay?.inputs.push(frameInputs[0], frameInputs[1]);
       postFrame(state, events);
       nextTick += playback ? MS_PER_FRAME / playbackSpeed : MS_PER_FRAME;
       n++;
@@ -183,6 +188,7 @@ function stop(): void {
   state = null;
   session = null;
   localReplay = null;
+  training = null;
   playback = null;
   snapshots = new Map();
   chars = null;
@@ -197,11 +203,15 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       stop();
       chars = [parseCharacter(m.chars[0]), parseCharacter(m.chars[1])];
       state = createState(m.seed);
-      localReplay = { version: 1, seed: m.seed, characters: m.characters, stage: 0, inputDelay: 0, inputs: [] };
+      // Training edits state outside step(), so its stream would not replay faithfully: record only real matches.
+      training = m.training ? new Training() : null;
+      localReplay = training ? null : { version: 1, seed: m.seed, characters: m.characters, stage: 0, inputDelay: 0, inputs: [] };
       inputs = [0, 0];
       nextTick = performance.now();
       // 4 ms interval: the loop itself decides when a frame is due, so timer drift never changes sim speed.
       timer = setInterval(loop, 4);
+    } else if (m.type === 'training') {
+      if (training) training.dummy = m.dummy;
     } else if (m.type === 'start-replay') {
       stop();
       chars = [parseCharacter(m.chars[0]), parseCharacter(m.chars[1])];

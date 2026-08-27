@@ -136,6 +136,9 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
 - Move list per character: ~12 normals, 4-6 specials, 1 throw, 1 "burst" super at <25% health.
 - Keyboard default (WASD + UIJK) and gamepad; remappable, saved in localStorage.
 - Local versus (one keyboard or two pads), Training (dummy, hitbox overlay, input display, replay playback).
+- Training rules (applied by the Worker around `step()`, never inside the sim): the round clock is pinned to 99 s, both health bars refill once both fighters have been in neutral (idle/walk/crouch, no stun) for 60 consecutive frames, and `Tab` cycles the P2 dummy through stand / crouch / block / crouch block / manual (manual hands P2 back to its own bindings; block holds away from P1 based on the dummy's facing).
+  A combo that empties a bar still KOs and resets the round, and Esc quits straight to the title.
+  Training records no replay, because state edited outside `step()` would not re-run faithfully.
 
 ## 5. Client
 
@@ -299,7 +302,7 @@ gamep2p/
 - `netcode`: two-peer harness with injected latency/jitter/loss, asserts final state arrays are equal; rollback event-dedupe test.
 - `server`: Fastify inject tests for room lifecycle, origin check, token gating on `/ice-config`.
 - E2E: Playwright (`apps/web/e2e`, `pnpm --filter @gamep2p/web e2e`) against the built bundle served by the built signaling server on one origin (`playwright.config.ts` starts `apps/server/dist` on port 4173 with `STATIC_DIR=../web/dist`).
-  Specs: local versus and training start a fight and Esc returns to the title; a synthetic replay file plays back with pause/step/speed and a malformed file shows the error line; two contexts create/join a room via the invite link, the DataChannel connects via **host candidates only** (no TURN in CI), both peers pick/ready and the round starts on both, then P2 forfeits, both accept the rematch and re-enter the fight in lockstep, and Back to title on one side shows `Opponent left` on the other (the forfeit path keeps the whole rematch flow under a minute, where a played-out match takes ~4 min in the harness).
+  Specs: local versus and training start a fight and Esc returns to the title, Tab cycles the training dummy and the clock stays at 99 while a fight would normally have counted down; a synthetic replay file plays back with pause/step/speed and a malformed file shows the error line; two contexts create/join a room via the invite link, the DataChannel connects via **host candidates only** (no TURN in CI), both peers pick/ready and the round starts on both, then P2 forfeits, both accept the rematch and re-enter the fight in lockstep, and Back to title on one side shows `Opponent left` on the other (the forfeit path keeps the whole rematch flow under a minute, where a played-out match takes ~4 min in the harness).
   Two Playwright projects: `chromium` runs every spec, `firefox` runs only the online spec so the WebRTC path (loopback ICE, negotiated game channel, Worker transfer) is proven on two engines.
   Locally `PLAYWRIGHT_CHROMIUM=/usr/bin/chromium` drives a system Chromium (Firefox uses Playwright's own build, `playwright install firefox`); CI's `e2e` job installs both and uploads traces on failure.
 - Manual: real cross-network test (hotspot vs home Wi-Fi) to validate TURN, verified relayed and direct paths both work.

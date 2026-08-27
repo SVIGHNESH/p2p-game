@@ -1,9 +1,15 @@
 import type { SimEvent } from '@gamep2p/sim';
 import type { Replay, StallReason } from '@gamep2p/netcode';
 
+/** Training dummy behaviour; `manual` hands P2 back to its keyboard/pad bindings. */
+export type DummyMode = 'stand' | 'crouch' | 'block' | 'crouch-block' | 'manual';
+export const DUMMY_MODES: DummyMode[] = ['stand', 'crouch', 'block', 'crouch-block', 'manual'];
+
 /** Main thread -> worker. */
 export type ToWorker =
-  | { type: 'start'; seed: number; chars: [unknown, unknown]; characters: [number, number] }
+  | { type: 'start'; seed: number; chars: [unknown, unknown]; characters: [number, number]; /** Training: clock frozen, health refills in neutral, dummy behaviour applies. */ training?: boolean }
+  /** Training only: change how the P2 dummy behaves. */
+  | { type: 'training'; dummy: DummyMode }
   /** Online: run a netcode Session for `local`; `net` messages are DataChannel bytes from the peer. */
   | { type: 'start-online'; seed: number; chars: [unknown, unknown]; local: 0 | 1; inputDelay: number; characters: [number, number] }
   /** Playback: step a recorded input stream at 60 Hz; no live input is accepted. */

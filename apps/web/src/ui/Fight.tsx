@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { Arena, VIEW_H, VIEW_W } from '../render/arena.js';
 import { hudFrom, LocalMatch, OnlineMatch, ReplayMatch, type CharacterId, type HudState } from '../match.js';
 import type { OnlineStart } from './Lobby.js';
-import type { NetStats } from '../worker/messages.js';
+import { DUMMY_MODES, type DummyMode, type NetStats } from '../worker/messages.js';
 import type { Replay } from '@gamep2p/netcode';
 import { stepSpeed } from '../replay.js';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
@@ -23,6 +23,8 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
   const [error, setError] = useState<string | null>(null);
   const [inputs, setInputs] = useState<[number, number]>([0, 0]);
   const [scale, setScale] = useState(1);
+  const [dummy, setDummy] = useState<DummyMode>('stand');
+  const dummyRef = useRef<DummyMode>('stand');
   const ended = useRef(false);
   const forfeitRef = useRef<() => void>(() => {});
   const hudRef = useRef<HudState | null>(null);
@@ -79,7 +81,7 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
         match = new OnlineMatch(p1, p2, seed, online.inputDelay, online.local, online.link, handlers);
         setBridged(match.bridged);
       } else {
-        match = new LocalMatch(p1, p2, seed, handlers);
+        match = new LocalMatch(p1, p2, seed, handlers, training);
       }
       arena.setCharacters(match.chars);
       match.start();
@@ -125,6 +127,13 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
         if (e.code === 'BracketLeft') return setPb({ ...pb, speed: stepSpeed(pb.speed, -1) });
         if (e.code === 'BracketRight') return setPb({ ...pb, speed: stepSpeed(pb.speed, 1) });
       }
+      if (training && e.code === 'Tab' && match instanceof LocalMatch) {
+        e.preventDefault();
+        const next = DUMMY_MODES[(DUMMY_MODES.indexOf(dummyRef.current) + 1) % DUMMY_MODES.length]!;
+        dummyRef.current = next;
+        setDummy(next);
+        return match.setDummy(next);
+      }
       if (e.code !== 'Escape') return;
       if (!online) return onQuit();
       setConfirmQuit((c) => !c);
@@ -147,6 +156,7 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
         <div ref={host} className="absolute inset-0" />
         {hud && <Hud hud={hud} p1={p1} p2={p2} />}
         {training && <InputDisplay inputs={inputs} />}
+        {training && <TrainingBadge dummy={dummy} />}
         {online && stats && <NetBadge stats={stats} local={online.local} bridged={bridged} />}
         {replay && hud && <ReplayBadge frame={hud.frame} total={replay.inputs.length >> 1} playback={playback} />}
         {confirmQuit && (
@@ -162,7 +172,7 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
           </div>
         )}
         {error && <div className="absolute inset-x-0 top-1/2 bg-p1/90 p-4 text-center font-mono text-sm">{error}</div>}
-        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60">{replay && <><kbd>Space</kbd> pause <kbd>←</kbd> <kbd>→</kbd> step <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> 5s <kbd>Home</kbd> restart <kbd>[</kbd> <kbd>]</kbd> speed </>}<kbd>Esc</kbd> {online ? 'forfeit' : replay ? 'stop' : 'quit'}</div>
+        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60">{training && <><kbd>Tab</kbd> dummy </>}{replay && <><kbd>Space</kbd> pause <kbd>←</kbd> <kbd>→</kbd> step <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> 5s <kbd>Home</kbd> restart <kbd>[</kbd> <kbd>]</kbd> speed </>}<kbd>Esc</kbd> {online ? 'forfeit' : replay ? 'stop' : 'quit'}</div>
       </div>
     </div>
   );
@@ -192,7 +202,7 @@ function Health({ side, value, wins, name, combo }: { side: 0 | 1; value: number
     <div className={flip ? 'text-right' : ''}>
       <div className={`hp-track ${flip ? 'flip' : ''}`}>
         <div className="hp-ghost" style={{ transform: `scaleX(${value})` }} />
-        <div className={`hp-fill ${color}`} style={{ transform: `scaleX(${value})` }} />
+        <div className={`hp-fill ${color}`} data-hp={value} style={{ transform: `scaleX(${value})` }} />
       </div>
       <div className={`mt-2 flex items-center gap-3 ${flip ? 'flex-row-reverse' : ''}`}>
         <div className="display text-2xl uppercase leading-none text-white">{name}</div>
@@ -214,7 +224,7 @@ const BITS: [number, string][] = [[IN_UP, '↑'], [IN_DOWN, '↓'], [IN_LEFT, '�
 
 function InputDisplay({ inputs }: { inputs: [number, number] }) {
   return (
-    <div className="pointer-events-none absolute inset-x-8 bottom-6 flex justify-between">
+    <div className="pointer-events-none absolute inset-x-8 bottom-10 flex justify-between">
       {inputs.map((m, p) => (
         <div key={p} className="flex gap-1">
           {BITS.map(([bit, label]) => (
@@ -235,6 +245,16 @@ function NetBadge({ stats, local, bridged }: { stats: NetStats; local: 0 | 1; br
       <span className="text-mist">rb {stats.rollbacks}</span>
       {bridged && <span className="text-mist/60">bridged</span>}
       {bad && <span className="animate-pulse text-p1">{stats.status === 'ok' ? 'waiting for opponent' : 'connection lost'}</span>}
+    </div>
+  );
+}
+
+function TrainingBadge({ dummy }: { dummy: DummyMode }) {
+  return (
+    <div data-testid="training-badge" data-dummy={dummy} className="pointer-events-none absolute bottom-3 left-4 flex items-center gap-3 font-mono text-[11px] uppercase tracking-widest">
+      <span className="text-gold">Training</span>
+      <span className="text-mist">dummy</span>
+      <span className="text-white">{dummy.replace('-', ' ')}</span>
     </div>
   );
 }
