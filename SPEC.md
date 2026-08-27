@@ -169,6 +169,7 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
   The main thread never sends or receives on the game channel, which is the condition for transferring an `RTCDataChannel` into a Worker (it is refused with `DataCloneError` after any traffic), so `OnlineMatch` transfers it right after `createDataChannel`.
   Chromium 138+ and Firefox 153 both accept the transfer (verified by the online E2E on each, which asserts `data-bridged="false"` on the net badge).
   Where the transfer is refused (Safari) the main thread bridges the game channel's bytes through `postMessage` both ways (`net` in, `send` out), costing two main-thread hops per direction; the net badge then shows `bridged`.
+  Appending `&bridge=1` to the invite hash forces this fallback on any browser (read once at load); the online E2E uses it to run a bridged peer against a Worker-owned peer and checks both stay in lockstep.
   Stopping the match terminates the Worker, which closes that match's game channel; the peer's Worker reports `closed`, which only ends the fight if it has not already ended.
 - The Worker applies rollbacks on receipt of an INPUT (`resync()`), not only at the next tick, and re-sends the redundant input window every 50 ms while stalled.
 - Net badge (bottom-left in online fights): local slot, RTT, rollbacks in the last second, and `waiting for opponent` / `connection lost` while stalled.

@@ -78,3 +78,49 @@ test('two peers create/join a room and start a match in lockstep', async ({ brow
   await ctxB.close();
 });
 
+
+/**
+ * SPEC 5.1.1 fallback: `&bridge=1` forces B onto the main-thread bridge (what Safari gets when the Worker
+ * transfer is refused). A bridged peer and an unbridged peer must still run the same match in lockstep.
+ */
+test('a main-thread-bridged peer plays in lockstep with a worker-owned peer', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  const a = await ctxA.newPage();
+  const b = await ctxB.newPage();
+
+  await openTitle(a);
+  await chooseMenu(a, MENU.online);
+  await a.getByRole('button', { name: /create room/i }).click();
+  await expect(a.getByText('You are P1')).toBeVisible();
+  const invite = await a.evaluate(() => location.href);
+
+  await b.goto(`${invite}&bridge=1`);
+  await expect(b.getByText('You are P2')).toBeVisible();
+  await expect(a.getByText('Connected', { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(b.getByText('Connected', { exact: true })).toBeVisible({ timeout: 60_000 });
+  await a.getByRole('button', { name: /^ready$/i }).click();
+  await b.getByRole('button', { name: /^ready$/i }).click();
+  await Promise.all([expectFightStarted(a), expectFightStarted(b)]);
+
+  await expect(a.getByTestId('net-badge')).toHaveAttribute('data-bridged', 'false');
+  await expect(b.getByTestId('net-badge')).toHaveAttribute('data-bridged', 'true');
+  await expect(b.getByTestId('net-badge')).toContainText(/bridged/i);
+
+  const timerOf = (page: typeof a) => page.getByText(/^\d\d$/).first().innerText();
+  const before = await Promise.all([timerOf(a), timerOf(b)]);
+  await expect.poll(() => timerOf(a), { timeout: 20_000 }).not.toBe(before[0]);
+  await expect.poll(() => timerOf(b), { timeout: 20_000 }).not.toBe(before[1]);
+  // Neither side stalls: no 'waiting for opponent' / 'connection lost' on the bridged peer.
+  await expect(b.getByTestId('net-badge')).not.toContainText(/waiting|lost/i);
+
+  // Forfeit from the bridged side still goes over the lobby channel and ends both cleanly.
+  await b.keyboard.press('Escape');
+  await b.getByRole('button', { name: /^forfeit$/i }).click();
+  await expect(b.getByText('you forfeited')).toBeVisible({ timeout: 10_000 });
+  await expect(a.getByText('opponent forfeited')).toBeVisible({ timeout: 10_000 });
+
+  await ctxA.close();
+  await ctxB.close();
+});

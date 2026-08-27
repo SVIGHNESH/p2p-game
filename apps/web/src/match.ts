@@ -121,8 +121,15 @@ export interface OnlineMatchHandlers extends MatchHandlers {
   onForfeit(): void;
 }
 
+/**
+ * Test hook: `#...&bridge=1` in the URL at load time forces the main-thread bridge (SPEC 5.1.1), so the
+ * Safari fallback path can be exercised on browsers that would otherwise transfer the channel.
+ */
+const FORCE_BRIDGE = typeof location !== 'undefined' && /(^#|&)bridge=1(&|$)/.test(location.hash);
+
 /** Transfer the DataChannel into the worker where supported; returns false to fall back to bridging. */
 function transferChannel(worker: Worker, dc: RTCDataChannel): boolean {
+  if (FORCE_BRIDGE) return false;
   try {
     worker.postMessage({ type: 'channel', dc } satisfies ToWorker, [dc as unknown as Transferable]);
     return true;
