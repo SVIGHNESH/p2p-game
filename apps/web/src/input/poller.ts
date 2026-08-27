@@ -1,4 +1,5 @@
 import { ACTION_BIT, ACTIONS, type Bindings } from './bindings.js';
+import { LATCH_MASK } from './latch.js';
 
 /**
  * Polled input (SPEC 5.1): keys are tracked as a held-set and the bitmask is sampled once per
@@ -6,6 +7,8 @@ import { ACTION_BIT, ACTIONS, type Bindings } from './bindings.js';
  */
 export class InputPoller {
   private readonly held = new Set<string>();
+  /** Attack keys pressed since the last sample(), so a sub-frame tap still reaches the sim. */
+  private readonly tapped = new Set<string>();
   private bindings: [Bindings, Bindings];
 
   constructor(bindings: [Bindings, Bindings]) {
@@ -20,10 +23,11 @@ export class InputPoller {
     const down = (e: KeyboardEvent) => {
       if (e.repeat) return;
       this.held.add(e.code);
+      this.tapped.add(e.code);
       if (this.isBound(e.code)) e.preventDefault();
     };
     const up = (e: KeyboardEvent) => this.held.delete(e.code);
-    const blur = () => this.held.clear();
+    const blur = () => { this.held.clear(); this.tapped.clear(); };
     target.addEventListener('keydown', down);
     target.addEventListener('keyup', up);
     target.addEventListener('blur', blur);
@@ -41,13 +45,18 @@ export class InputPoller {
   /** Sample both players' bitmasks. */
   sample(): [number, number] {
     const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
-    return [this.samplePlayer(0, pads[0] ?? null), this.samplePlayer(1, pads[1] ?? null)];
+    const out: [number, number] = [this.samplePlayer(0, pads[0] ?? null), this.samplePlayer(1, pads[1] ?? null)];
+    this.tapped.clear();
+    return out;
   }
 
   private samplePlayer(p: 0 | 1, pad: Gamepad | null): number {
     let mask = 0;
     const b = this.bindings[p];
-    for (const a of ACTIONS) if (this.held.has(b[a])) mask |= ACTION_BIT[a];
+    for (const a of ACTIONS) {
+      if (this.held.has(b[a])) mask |= ACTION_BIT[a];
+      else if (this.tapped.has(b[a])) mask |= ACTION_BIT[a] & LATCH_MASK;
+    }
     if (pad) mask |= padMask(pad);
     return mask;
   }

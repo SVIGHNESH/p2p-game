@@ -4,6 +4,7 @@ import { Session, type Replay } from '@gamep2p/netcode';
 import { Encoder, decode, MsgType, type Message } from '@gamep2p/protocol';
 import type { FromWorker, NetStats, ToWorker } from './messages.js';
 import { Training } from './training.js';
+import { PressLatch } from '../input/latch.js';
 
 let training: Training | null = null;
 
@@ -11,6 +12,7 @@ const MS_PER_FRAME = 1000 / 60;
 let state: Int32Array | null = null;
 let chars: Chars | null = null;
 let inputs: [number, number] = [0, 0];
+const latch: [PressLatch, PressLatch] = [new PressLatch(), new PressLatch()];
 let timer: ReturnType<typeof setInterval> | null = null;
 let nextTick = 0;
 // Local mode replay recording (online mode records inside the Session).
@@ -123,7 +125,7 @@ function loop(): void {
     while (now >= nextTick && n < 4) {
       const events: SimEvent[] = [];
       pendingEvents = events;
-      const r = session.tick(inputs[local], now);
+      const r = session.tick(inputs[local] | latch[local].take(), now);
       pendingEvents = null;
       sendAll(r.out);
       lastStall = r.stall;
@@ -170,7 +172,8 @@ function loop(): void {
         playbackAt++;
       }
       const events: SimEvent[] = [];
-      const frameInputs = training ? training.before(state, inputs) : inputs;
+      const live: [number, number] = playback ? inputs : [inputs[0] | latch[0].take(), inputs[1] | latch[1].take()];
+      const frameInputs = training ? training.before(state, live) : live;
       step(state, frameInputs, chars, (e) => events.push(e));
       if (training) {
         const seq = training.advantageSeq;
@@ -215,6 +218,8 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       training = m.training ? new Training() : null;
       localReplay = training ? null : { version: 1, seed: m.seed, characters: m.characters, stage: 0, inputDelay: 0, inputs: [] };
       inputs = [0, 0];
+      latch[0].reset();
+      latch[1].reset();
       nextTick = performance.now();
       // 4 ms interval: the loop itself decides when a frame is due, so timer drift never changes sim speed.
       timer = setInterval(loop, 4);
@@ -233,6 +238,8 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       playbackSpeed = 1;
       playbackStep = 0;
       inputs = [0, 0];
+      latch[0].reset();
+      latch[1].reset();
       nextTick = performance.now();
       timer = setInterval(loop, 4);
     } else if (m.type === 'start-online') {
@@ -240,6 +247,8 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       chars = [parseCharacter(m.chars[0]), parseCharacter(m.chars[1])];
       local = m.local;
       inputs = [0, 0];
+      latch[0].reset();
+      latch[1].reset();
       rollbackWindow = [];
       session = new Session({
         localPlayer: m.local,
@@ -261,7 +270,11 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       // Online is authoritative for both peers' clocks, so pausing there is not offered.
       if (!session) { simPaused = m.paused; nextTick = performance.now(); }
     } else if (m.type === 'input') {
-      if (!playback) inputs = [m.p1, m.p2];
+      if (!playback) {
+        inputs = [m.p1, m.p2];
+        latch[0].push(m.p1);
+        latch[1].push(m.p2);
+      }
     } else if (m.type === 'net') {
       receiveNet(m.bytes);
     } else if (m.type === 'channel') {

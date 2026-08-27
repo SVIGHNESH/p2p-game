@@ -164,6 +164,11 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
   Edge state must live outside React re-renders (a ref), otherwise a re-registered poller sees a held button as a new press.
 - Sampling rule: the main thread keeps a held-key set from `keydown`/`keyup` (`KeyboardEvent.code`, so layouts do not matter) and samples it plus `navigator.getGamepads()` on every animation frame, posting `{p1, p2}` only when a mask changes.
   A 16 ms `setInterval` keeps sampling while `requestAnimationFrame` is paused in a hidden tab.
+- Press latching (`src/input/latch.ts`): polling alone loses a button tapped and released inside one 16.67 ms frame, because both the browser sampler and the Worker keep only the newest bitmask.
+  `PressLatch` records the rising edge of every attack bit it is shown and ORs it into the next tick, so a press is guaranteed at least one frame of life and short taps always produce a move.
+  The poller applies the same rule to keys pressed since the last `sample()`; the Worker applies it again on receipt, which covers the race between the rAF sampler and the 16 ms fallback both draining the same tap.
+  Only `LP/RP/LK/RK` latch (`LATCH_MASK`) - carrying a direction into a later frame could produce left+right at once and corrupt motion inputs.
+  The latch is reset on start/stop/pause-teardown and bypassed during replay playback, so recorded input streams stay reproducible; latched frames are what gets recorded, so replays match what was played.
 - Default keyboard: P1 `WASD` + `UIJK`, P2 arrows + numpad `4/5/1/2`.
   Gamepad standard mapping: dpad or left stick (deadzone 0.5) = directions, `X/Y` = LP/RP, `A/B` = LK/RK; pad 0 is P1, pad 1 is P2.
 - Bindings are stored in `localStorage` key `gamep2p.bindings.v1` as `[Bindings, Bindings]` of key codes; unknown keys fall back to defaults.
