@@ -19,6 +19,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm chardata
       - run: pnpm build
       - name: Docker build smoke
         run: docker build -t gamep2p:ci .

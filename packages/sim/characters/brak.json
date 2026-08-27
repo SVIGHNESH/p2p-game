@@ -208,7 +208,7 @@
       "hitstun": 24,
       "blockstun": 14,
       "pushback": 10,
-      "level": "high",
+      "level": "mid",
       "hitbox": {
         "x": -10,
         "y": 0,
@@ -228,7 +228,7 @@
       "hitstun": 20,
       "blockstun": 12,
       "pushback": 8,
-      "level": "high",
+      "level": "mid",
       "hitbox": {
         "x": 10,
         "y": 40,

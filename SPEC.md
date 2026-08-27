@@ -134,6 +134,8 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
 - Best of 3 rounds, 99 s rounds, sudden death on double KO.
 - Inputs: 4 directions + 4 attack buttons (LP, RP, LK, RK) + throw (LP+RP). Naming is internal; rename before any public release.
 - Move list per character: 10 normals (8 ground, 2 air), 3 motion specials, 1 throw, 1 "burst" super at <25% health.
+  Air normals are `mid` so jump-ins connect on crouchers (a `high` whiffs on anyone crouching, see 3.3).
+  `tools/chardata` (`pnpm chardata` at the root, `chardata [--strict] <file|dir>`) validates every `characters/*.json` with the sim schema and lints what the schema cannot express: the roster counts above, id = file name, no two normals on the same input, `cancelInto` needs a `cancelWindow`, damage <= 35% of max HP, highs/lows whose hitbox height contradicts their level, blockstun above hitstun; errors fail the command, warnings only fail with `--strict`.
 - Motion inputs (`packages/sim/src/sim.ts`): each frame the sim shifts the player's relative direction (forward/back/down/up bits, so motions read the same on either side) into a 24-frame history (`P_DIR_HIST0..2`, one nibble per frame, `MOTION_WINDOW` = 24).
   A move whose `motion` list is non-empty only matches when its directions appear in order (gaps allowed) inside that window; the match scores above any plain-direction move on the same button, and starting any move clears the history so one motion feeds exactly one special.
   Specials use `dir: "any"`, so the direction held at the button press is irrelevant.
@@ -335,6 +337,7 @@ gamep2p/
 ## 10. Testing
 
 - `sim`: unit tests for frame data and hit resolution; determinism test runs 10k random-input frames twice and compares hashes; overflow test asserts all math stays in i32 range at extreme positions/velocities.
+- `tools/chardata`: unit tests for the roster lint rules; `pnpm chardata` (turbo `check`) runs the CLI over the shipped roster and must report 0 errors.
 - `netcode`: two-peer harness with injected latency/jitter/loss, asserts final state arrays are equal; rollback event-dedupe test.
 - `server`: Fastify inject tests for room lifecycle, origin check, token gating on `/ice-config`.
 - E2E: Playwright (`apps/web/e2e`, `pnpm --filter @gamep2p/web e2e`) against the built bundle served by the built signaling server on one origin (`playwright.config.ts` starts `apps/server/dist` on port 4173 with `STATIC_DIR=../web/dist`).

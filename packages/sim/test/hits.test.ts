@@ -57,6 +57,18 @@ describe('hit resolution', () => {
     expect(events.some((e) => e.type === 'whiff')).toBe(true);
     expect(events.some((e) => e.type === 'hit')).toBe(false);
   });
+  it('an air normal (mid) still connects on a croucher', () => {
+    const { s, events, tick } = fightReady();
+    s[L.P2_BASE + L.P_X] = fp(640);
+    tick(I.IN_UP, I.IN_DOWN, 2); // P1 jumps, P2 crouches
+    let hit = false;
+    for (let f = 0; f < 60 && !hit; f++) {
+      tick(f % 2 ? I.IN_RK : 0, I.IN_DOWN); // fresh press every other frame while airborne
+      hit = events.some((e) => e.type === 'hit');
+    }
+    expect(hit).toBe(true);
+    expect(s[L.P2_BASE + L.P_HP]).toBeLessThan(MAX_HP);
+  });
   it('damage scales down across a juggle and hitstun decays', () => {
     const { s, tick } = fightReady();
     // Manually simulate combo bookkeeping via repeated launcher-then-air-hits would be long; instead check scaling table by forcing combo count.
