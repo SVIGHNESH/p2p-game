@@ -8,6 +8,8 @@ import type { Replay } from '@gamep2p/netcode';
 import { stepSpeed } from '../replay.js';
 import { loadRenderScale, loadSfxVolume, loadShowHitboxes, resolveRenderScale, saveShowHitboxes, sfxGain } from '../prefs.js';
 import { Sfx } from '../audio/sfx.js';
+import { moveRows, type MoveRow } from './moveList.js';
+import { CHARACTERS } from '../match.js';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
 
 interface Props { p1: CharacterId; p2: CharacterId; seed: number; /** Cosmetic stage index (see render/stages.ts). */ stage: number; training: boolean; online?: OnlineStart; /** Playback of a recorded stream instead of a live match. */ replay?: Replay; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
@@ -19,6 +21,7 @@ const SEEK_FRAMES = 300;
 export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, onQuit }: Props) {
   const [stats, setStats] = useState<NetStats | null>(null);
   const [confirmQuit, setConfirmQuit] = useState(false);
+  const [moveList, setMoveList] = useState(false);
   const [bridged, setBridged] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const [hud, setHud] = useState<HudState | null>(null);
@@ -32,6 +35,8 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
   const hudRef = useRef<HudState | null>(null);
   const [playback, setPlayback] = useState<PlaybackState>({ paused: false, speed: 1 });
   const playbackRef = useRef<PlaybackState>(playback);
+  const moveListRef = useRef(false);
+  moveListRef.current = moveList;
 
   useEffect(() => {
     const el = host.current!;
@@ -146,6 +151,12 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
         if (!training) saveShowHitboxes(arena.showBoxes);
         return;
       }
+      if (e.code === 'F2') {
+        e.preventDefault();
+        setMoveList((v) => !v);
+        return;
+      }
+      if (e.code === 'Escape' && moveListRef.current) { setMoveList(false); return; }
       if (training && e.code === 'Tab' && match instanceof LocalMatch) {
         e.preventDefault();
         const next = DUMMY_MODES[(DUMMY_MODES.indexOf(dummyRef.current) + 1) % DUMMY_MODES.length]!;
@@ -179,6 +190,7 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
         {training && <TrainingBadge dummy={dummy} />}
         {online && stats && <NetBadge stats={stats} local={online.local} bridged={bridged} />}
         {replay && hud && <ReplayBadge frame={hud.frame} total={replay.inputs.length >> 1} playback={playback} />}
+        {moveList && <MoveListOverlay p1={p1} p2={p2} />}
         {confirmQuit && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/70">
             <div className="border-2 border-gold bg-ink-2 px-10 py-8 text-center">
@@ -192,7 +204,7 @@ export function Fight({ p1, p2, seed, stage, training, online, replay, onEnd, on
           </div>
         )}
         {error && <div className="absolute inset-x-0 top-1/2 bg-p1/90 p-4 text-center font-mono text-sm">{error}</div>}
-        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60">{training && <><kbd>Tab</kbd> dummy </>}{replay && <><kbd>Space</kbd> pause <kbd>←</kbd> <kbd>→</kbd> step <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> 5s <kbd>Home</kbd> restart <kbd>[</kbd> <kbd>]</kbd> speed </>}<kbd>F1</kbd> boxes <kbd>Esc</kbd> {online ? 'forfeit' : replay ? 'stop' : 'quit'}</div>
+        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60">{training && <><kbd>Tab</kbd> dummy </>}{replay && <><kbd>Space</kbd> pause <kbd>←</kbd> <kbd>→</kbd> step <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> 5s <kbd>Home</kbd> restart <kbd>[</kbd> <kbd>]</kbd> speed </>}<kbd>F1</kbd> boxes <kbd>F2</kbd> moves <kbd>Esc</kbd> {online ? 'forfeit' : replay ? 'stop' : 'quit'}</div>
       </div>
     </div>
   );
@@ -289,6 +301,39 @@ function ReplayBadge({ frame, total, playback }: { frame: number; total: number;
       {playback.speed !== 1 && <span className="text-gold">{playback.speed}x</span>}
       <div className="h-1 w-32 bg-white/15"><div className="h-full bg-gold" style={{ transform: `scaleX(${pct})`, transformOrigin: 'left' }} /></div>
       <span className="text-mist">{frame} / {total}</span>
+    </div>
+  );
+}
+
+const KIND_CLASS: Record<MoveRow['kind'], string> = { normal: 'text-white', special: 'text-gold', super: 'text-p1', throw: 'text-mist' };
+
+/** F2 command list for both fighters, read straight from the character JSON (see ui/moveList.ts). */
+function MoveListOverlay({ p1, p2 }: { p1: CharacterId; p2: CharacterId }) {
+  return (
+    <div data-testid="move-list" className="absolute inset-0 flex items-center justify-center bg-black/80 select-none">
+      <div className="grid w-[1120px] grid-cols-2 gap-8">
+        {[p1, p2].map((id, side) => (
+          <div key={side} data-testid={`move-list-p${side + 1}`} className={`border-2 ${side === 0 ? 'border-p1' : 'border-p2'} bg-ink-2 px-6 py-4`}>
+            <div className={`display text-3xl uppercase leading-none ${side === 0 ? 'text-p1' : 'text-p2'}`}>P{side + 1} · {id}</div>
+            <table className="mt-3 w-full font-mono text-[11px] uppercase tracking-wider">
+              <thead><tr className="text-mist/70"><th className="text-left font-normal">Move</th><th className="text-left font-normal">Input</th><th className="text-right font-normal">Dmg</th><th className="text-right font-normal">Start</th><th className="text-left font-normal pl-3">Hits</th><th className="text-left font-normal pl-3">Note</th></tr></thead>
+              <tbody>
+                {moveRows(CHARACTERS[id]).map((r) => (
+                  <tr key={r.name} data-kind={r.kind} className="border-t border-white/10">
+                    <td className={`py-[3px] ${KIND_CLASS[r.kind]}`}>{r.name}</td>
+                    <td className="text-white/90 tracking-[0.15em]">{r.input}</td>
+                    <td className="text-right text-white/80">{r.damage}</td>
+                    <td className="text-right text-white/60">{r.startup}f</td>
+                    <td className="pl-3 text-white/60">{r.level}</td>
+                    <td className="pl-3 text-mist">{r.note}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
+      <div className="absolute bottom-3 left-4 text-[10px] uppercase tracking-widest text-mist/60"><span className="text-gold">gold</span> special · <span className="text-p1">red</span> super · <kbd>F2</kbd> / <kbd>Esc</kbd> close</div>
     </div>
   );
 }

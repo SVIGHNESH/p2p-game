@@ -178,3 +178,20 @@ test('gamepads drive the title menu and character select (pad 0 = P1, pad 1 = P2
   await expectFightStarted(page);
   await expect(page.getByTestId('arena')).toHaveAttribute('data-p1', 'brak');
 });
+
+test('F2 opens the move list with both fighters and their specials', async ({ page }) => {
+  await openTitle(page);
+  await startLocal(page, MENU.local);
+  await expectFightStarted(page);
+  await expect(page.getByTestId('move-list')).toHaveCount(0);
+  await page.keyboard.press('F2');
+  const list = page.getByTestId('move-list');
+  await expect(list).toBeVisible();
+  await expect(page.getByTestId('move-list-p1').locator('tr[data-kind="special"]')).toHaveCount(3);
+  await expect(page.getByTestId('move-list-p2').locator('tr[data-kind="throw"]')).toHaveCount(1);
+  await expect(list.getByText('↓↘→ + LP')).toBeVisible();
+  // Esc closes the list without quitting the fight.
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(page.getByTestId('arena')).toBeVisible();
+});
