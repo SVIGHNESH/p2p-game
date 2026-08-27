@@ -1,6 +1,7 @@
 import { S_HITSTOP, S_PHASE, S_P1_WINS, S_P2_WINS, S_ROUND, S_TIMER, S_MATCH_WINNER, P_HP, P_COMBO, MAX_HP, pbase, parseCharacter, type Character, type SimEvent } from '@gamep2p/sim';
 import type { FromWorker, NetStats, ToWorker } from './worker/messages.js';
 import type { PeerLink } from './net/peer.js';
+import { decode, encode, MsgType } from '@gamep2p/protocol';
 import type { Replay } from '@gamep2p/netcode';
 import { InputPoller } from './input/poller.js';
 import { loadBindings } from './input/bindings.js';
@@ -116,6 +117,8 @@ export class LocalMatch {
 export interface OnlineMatchHandlers extends MatchHandlers {
   onStats(stats: NetStats): void;
   onPeerLeft(): void;
+  /** The peer conceded (FORFEIT over the lobby channel); the connection is still up. */
+  onForfeit(): void;
 }
 
 /** Transfer the DataChannel into the worker where supported; returns false to fall back to bridging. */
@@ -171,8 +174,15 @@ export class OnlineMatch {
       else this.bridge(game);
     }
     this.bridged = bridged;
-    // Lobby traffic during a match is ignored; the peer leaving still surfaces through the lobby channel.
-    link.rebind({ onPeerLeft: () => h.onPeerLeft(), onData: () => {} });
+    // Lobby traffic during a match: only FORFEIT matters (the peer conceded while still connected);
+    // the peer leaving outright still surfaces through the lobby channel closing.
+    link.rebind({
+      onPeerLeft: () => h.onPeerLeft(),
+      onData: (bytes) => {
+        let m; try { m = decode(bytes); } catch { return; }
+        if (m.type === MsgType.FORFEIT) h.onForfeit();
+      },
+    });
   }
 
 
@@ -189,6 +199,11 @@ export class OnlineMatch {
   /** Confirmed input stream recorded so far; must be awaited before stop(). */
   replay(): Promise<Replay> {
     return new Promise((resolve) => { this.replayWaiters.push(resolve); this.worker.postMessage({ type: 'replay' } satisfies ToWorker); });
+  }
+
+  /** Concede the match: one FORFEIT over the reliable lobby channel; the connection stays up for a rematch. */
+  forfeit(): void {
+    this.link.send(encode({ type: MsgType.FORFEIT }));
   }
 
   /** True when DataChannel bytes go through the main thread instead of the worker. */

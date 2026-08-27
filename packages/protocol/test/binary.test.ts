@@ -13,6 +13,7 @@ describe('binary codec', () => {
     { type: MsgType.START, seed: 0xdeadbeef, inputDelay: 2 },
     { type: MsgType.REMATCH },
     { type: MsgType.BYE },
+    { type: MsgType.FORFEIT },
   ];
 
   it.each(cases.map((m) => [m.type, m] as const))('round-trips type 0x%s', (_t, msg) => {

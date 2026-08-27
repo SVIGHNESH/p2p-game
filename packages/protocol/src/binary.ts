@@ -10,6 +10,7 @@
  *  0x07 START   seed u32, inputDelay u8
  *  0x08 REMATCH
  *  0x09 BYE
+ *  0x0A FORFEIT (lobby channel, mid-match: the sender concedes the match)
  */
 export const enum MsgType {
   INPUT = 0x01,
@@ -21,6 +22,7 @@ export const enum MsgType {
   START = 0x07,
   REMATCH = 0x08,
   BYE = 0x09,
+  FORFEIT = 0x0a,
 }
 
 /** Max inputs carried per INPUT message (current + 8 of redundancy, with headroom). */
@@ -35,6 +37,7 @@ export type ReadyMsg = { type: MsgType.READY };
 export type StartMsg = { type: MsgType.START; seed: number; inputDelay: number };
 export type RematchMsg = { type: MsgType.REMATCH };
 export type ByeMsg = { type: MsgType.BYE };
+export type ForfeitMsg = { type: MsgType.FORFEIT };
 
 export type Message =
   | InputMsg
@@ -45,7 +48,7 @@ export type Message =
   | ReadyMsg
   | StartMsg
   | RematchMsg
-  | ByeMsg;
+  | ByeMsg | ForfeitMsg;
 
 export class ProtocolError extends Error {
   constructor(message: string) {
@@ -153,6 +156,10 @@ export class Encoder {
     this.view.setUint8(0, MsgType.BYE);
     return this.out(1);
   }
+  encodeForfeit(): Uint8Array {
+    this.view.setUint8(0, MsgType.FORFEIT);
+    return this.out(1);
+  }
 }
 
 /** Convenience wrapper: encodes any Message object (allocates). */
@@ -167,6 +174,7 @@ export function encode(msg: Message, enc = new Encoder()): Uint8Array {
     case MsgType.START: return enc.encodeStart(msg.seed, msg.inputDelay).slice();
     case MsgType.REMATCH: return enc.encodeRematch().slice();
     case MsgType.BYE: return enc.encodeBye().slice();
+    case MsgType.FORFEIT: return enc.encodeForfeit().slice();
   }
 }
 
@@ -216,6 +224,9 @@ export function decode(data: Uint8Array): Message {
     case MsgType.BYE:
       need(1);
       return { type: MsgType.BYE };
+    case MsgType.FORFEIT:
+      need(1);
+      return { type: MsgType.FORFEIT };
     default:
       throw new ProtocolError(`unknown message type 0x${type.toString(16)}`);
   }

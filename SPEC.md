@@ -163,7 +163,7 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
   Once the channel opens the signaling socket is closed with `leave`; the room stays alive on the server only for the other peer's socket.
 - Path detection reads `getStats()` after open: the selected candidate pair is `relayed` if either candidate is `relay`, else `direct`.
 - Two channels per connection.
-  P1's offer carries a reliable, ordered `lobby` channel that the main thread owns for the whole session: `SELECT`/`READY`/`START` in the lobby, `REMATCH`/`BYE`/`START` on the online Results screen, and peer-left detection (its `close` fires `onPeerLeft`).
+  P1's offer carries a reliable, ordered `lobby` channel that the main thread owns for the whole session: `SELECT`/`READY`/`START` in the lobby, `FORFEIT` during a fight, `REMATCH`/`BYE`/`START` on the online Results screen, and peer-left detection (its `close` fires `onPeerLeft`).
   Each match then opens a fresh `game` channel with `negotiated: true` and a shared id (`16 + match index`, both peers create it locally, no SDP round trip), `ordered: false`, `maxRetransmits: 0`; redundant INPUT windows cover loss.
 - Worker ownership: the sim Worker runs the netcode `Session` and, on Chromium 138+, owns the `game` channel outright.
   The main thread never sends or receives on the game channel, which is the condition for transferring an `RTCDataChannel` into a Worker (it is refused with `DataCloneError` after any traffic), so `OnlineMatch` transfers it right after `createDataChannel`.
@@ -173,12 +173,14 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
 - Net badge (bottom-left in online fights): local slot, RTT, rollbacks in the last second, and `waiting for opponent` / `connection lost` while stalled.
   `forfeit` (10 s silence) or peer `leave`/channel close ends the match with the local player as winner; a hash mismatch ends it as `desync detected` with no winner.
 - Online input: the local player always uses the P1 bindings / pad 0, whichever slot they hold.
-- Escape during an online fight opens a Disconnect confirm instead of quitting immediately.
+- Escape during an online fight opens a Forfeit confirm instead of quitting immediately.
+  Confirming sends one `FORFEIT` over the reliable lobby channel and goes to Results as the loser (reason `you forfeited`); the peer's `OnlineMatch` decodes lobby traffic during the fight only for `FORFEIT` and ends the match as the winner (reason `opponent forfeited`).
+  The connection stays up, so both Results screens still offer a rematch.
 - Rematch (`src/ui/OnlineResults.tsx`): after a completed online match the lobby channel stays open and the results screen holds a vote.
   Choosing Rematch sends `REMATCH` every 300 ms over the lobby channel until the screen unmounts (a peer that voted first still needs ours to know both agreed).
   When P1 has seen both votes it sends `START` with a fresh seed and P1's input delay five times, 60 ms apart, and both peers re-enter the fight with the same characters and slots.
   Back to title sends `BYE`; receiving `BYE` (or the connection dropping) shows `Opponent left` and removes the Rematch option.
-  Matches that ended by `opponent left` / `opponent disconnected` / `desync detected` offer no rematch.
+  Matches that ended by `opponent left` / `opponent disconnected` / `desync detected` offer no rematch; the two forfeit reasons do.
   The Worker ignores any late `REMATCH` that arrives after the new session starts.
 - Input delay is stored in `localStorage` key `gamep2p.inputDelay.v1` (0..5, default 2), adjustable from the Settings screen's stepper (`src/prefs.ts` clamps on load and save); P1's value is used for the match and sent in `START`.
 
@@ -243,6 +245,7 @@ DataChannel binary messages (`Uint8Array`, little-endian):
 - `0x07 START`: seed u32, inputDelay u8
 - `0x08 REMATCH`
 - `0x09 BYE`
+- `0x0A FORFEIT` (lobby channel, mid-match; sender concedes)
 
 Framing: one message per DataChannel datagram; decoders reject unknown types, truncated payloads, and trailing bytes.
 The encoder is preallocated (returns a view into a reused buffer) so the 60 Hz send path allocates nothing.
@@ -294,7 +297,7 @@ gamep2p/
 - `netcode`: two-peer harness with injected latency/jitter/loss, asserts final state arrays are equal; rollback event-dedupe test.
 - `server`: Fastify inject tests for room lifecycle, origin check, token gating on `/ice-config`.
 - E2E: Playwright (`apps/web/e2e`, `pnpm --filter @gamep2p/web e2e`) against the built bundle served by the built signaling server on one origin (`playwright.config.ts` starts `apps/server/dist` on port 4173 with `STATIC_DIR=../web/dist`).
-  Specs: local versus and training start a fight and Esc returns to the title; a synthetic replay file plays back with pause/step/speed and a malformed file shows the error line; two contexts create/join a room via the invite link, the DataChannel connects via **host candidates only** (no TURN in CI), both peers pick/ready and the round starts on both.
+  Specs: local versus and training start a fight and Esc returns to the title; a synthetic replay file plays back with pause/step/speed and a malformed file shows the error line; two contexts create/join a room via the invite link, the DataChannel connects via **host candidates only** (no TURN in CI), both peers pick/ready and the round starts on both, then P2 forfeits, both accept the rematch and re-enter the fight in lockstep, and Back to title on one side shows `Opponent left` on the other (the forfeit path keeps the whole rematch flow under a minute, where a played-out match takes ~4 min in the harness).
   Locally `PLAYWRIGHT_CHROMIUM=/usr/bin/chromium` drives a system browser; CI's `e2e` job installs Playwright's Chromium and uploads traces on failure.
 - Manual: real cross-network test (hotspot vs home Wi-Fi) to validate TURN, verified relayed and direct paths both work.
 

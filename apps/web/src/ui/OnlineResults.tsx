@@ -4,6 +4,9 @@ import { Results } from './Results.js';
 import { loadInputDelay } from '../prefs.js';
 import type { OnlineStart } from './Lobby.js';
 
+/** Match-end reasons after which both peers are still connected (Fight.tsx). */
+const FORFEIT_REASONS = new Set(['you forfeited', 'opponent forfeited']);
+
 interface Props { winner: number; start: OnlineStart; reason: string | null; download: (() => void) | null; rematch: (seed: number, inputDelay: number) => void; back: () => void }
 
 /**
@@ -13,7 +16,9 @@ interface Props { winner: number; start: OnlineStart; reason: string | null; dow
  */
 export function OnlineResults({ winner, start, reason, download, rematch, back }: Props) {
   const { link, local } = start;
-  const gone = reason !== null; // opponent left / disconnected / desync: no rematch possible
+  // A forfeit ends the match with the connection intact, so a rematch is still possible; every other
+  // reason (opponent left / disconnected / desync) means the peer is gone.
+  const gone = reason !== null && !FORFEIT_REASONS.has(reason);
   const [voted, setVoted] = useState(false);
   const [peerVoted, setPeerVoted] = useState(false);
   const [peerLeft, setPeerLeft] = useState(gone);

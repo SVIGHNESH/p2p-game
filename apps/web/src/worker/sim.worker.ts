@@ -102,6 +102,7 @@ function encodeInto(m: Message): Uint8Array {
     case MsgType.START: return enc.encodeStart(m.seed, m.inputDelay);
     case MsgType.REMATCH: return enc.encodeRematch();
     case MsgType.BYE: return enc.encodeBye();
+    case MsgType.FORFEIT: return enc.encodeForfeit();
   }
 }
 

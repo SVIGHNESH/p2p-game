@@ -24,6 +24,7 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
   const [inputs, setInputs] = useState<[number, number]>([0, 0]);
   const [scale, setScale] = useState(1);
   const ended = useRef(false);
+  const forfeitRef = useRef<() => void>(() => {});
   const hudRef = useRef<HudState | null>(null);
   const [playback, setPlayback] = useState<PlaybackState>({ paused: false, speed: 1 });
   const playbackRef = useRef<PlaybackState>(playback);
@@ -58,6 +59,9 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
         onPeerLeft() {
           if (!ended.current) { ended.current = true; end(online!.local, 'opponent left'); }
         },
+        onForfeit() {
+          if (!ended.current) { ended.current = true; end(online!.local, 'opponent forfeited'); }
+        },
         onReplayEnd() {
           // Stream ran out before the match ended (mid-match quit or disconnect): show what was decided.
           if (!ended.current) { ended.current = true; endTimer = setTimeout(() => end(hudRef.current?.matchWinner ?? -1, 'replay ended early'), 1200); }
@@ -79,6 +83,13 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
       }
       arena.setCharacters(match.chars);
       match.start();
+      // Online forfeit: tell the peer over the still-open lobby channel and go to Results (rematch stays possible).
+      forfeitRef.current = () => {
+        if (ended.current || !(match instanceof OnlineMatch)) return;
+        ended.current = true;
+        match.forfeit();
+        end(1 - online!.local, 'you forfeited');
+      };
       // Input display for training: mirror what the poller samples.
       if (training) {
         const id = setInterval(() => setInputs((match as LocalMatch).sampleForDisplay()), 33);
@@ -141,17 +152,17 @@ export function Fight({ p1, p2, seed, training, online, replay, onEnd, onQuit }:
         {confirmQuit && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/70">
             <div className="border-2 border-gold bg-ink-2 px-10 py-8 text-center">
-              <div className="display text-5xl text-white">DISCONNECT?</div>
-              <div className="mt-1 text-xs uppercase tracking-widest text-mist">You forfeit the match</div>
+              <div className="display text-5xl text-white">FORFEIT?</div>
+              <div className="mt-1 text-xs uppercase tracking-widest text-mist">Your opponent wins the match</div>
               <div className="mt-6 flex justify-center gap-4">
-                <button onClick={onQuit} className="display border border-p1 px-6 py-1 text-2xl text-p1 hover:bg-p1 hover:text-white">LEAVE</button>
+                <button onClick={() => { setConfirmQuit(false); forfeitRef.current(); }} className="display border border-p1 px-6 py-1 text-2xl text-p1 hover:bg-p1 hover:text-white">FORFEIT</button>
                 <button onClick={() => setConfirmQuit(false)} className="display border border-white/30 px-6 py-1 text-2xl text-white hover:border-gold hover:text-gold">STAY</button>
               </div>
             </div>
           </div>
         )}
         {error && <div className="absolute inset-x-0 top-1/2 bg-p1/90 p-4 text-center font-mono text-sm">{error}</div>}
-        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60">{replay && <><kbd>Space</kbd> pause <kbd>←</kbd> <kbd>→</kbd> step <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> 5s <kbd>Home</kbd> restart <kbd>[</kbd> <kbd>]</kbd> speed </>}<kbd>Esc</kbd> {online ? 'disconnect' : replay ? 'stop' : 'quit'}</div>
+        <div className="absolute bottom-3 right-4 text-[10px] uppercase tracking-widest text-mist/60">{replay && <><kbd>Space</kbd> pause <kbd>←</kbd> <kbd>→</kbd> step <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> 5s <kbd>Home</kbd> restart <kbd>[</kbd> <kbd>]</kbd> speed </>}<kbd>Esc</kbd> {online ? 'forfeit' : replay ? 'stop' : 'quit'}</div>
       </div>
     </div>
   );
