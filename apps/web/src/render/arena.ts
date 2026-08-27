@@ -1,9 +1,10 @@
 import { Application, Container, Graphics, Text, TextStyle } from 'pixi.js';
 import {
-  activeHitbox, hurtbox, MAX_PROJ, P_CROUCH, P_FACING, P_HITSTUN, P_BLOCKSTUN, P_KNOCKDOWN, P_STATE, P_X, P_Y,
+  activeHitbox, hurtbox, MAX_PROJ, P_FACING, P_STATE, P_X, P_Y,
   PR_ACTIVE, PR_X, PR_Y, PR_OWNER, PROJ_BASE, PROJ_SIZE, S_HITSTOP, S_PHASE, S_SUDDEN, pbase, type Character, type SimEvent,
 } from '@gamep2p/sim';
 import { clampStage, STAGES, stageRng, type StageDef } from './stages.js';
+import { buildFor, poseFor, poseInputFromState, type Build, type Pt } from './pose.js';
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
@@ -177,37 +178,53 @@ export class Arena {
     const y = FLOOR - s[b + P_Y]! / 64;
     const facing = s[b + P_FACING]!;
     const st = s[b + P_STATE]!;
-    const crouch = s[b + P_CROUCH]! === 1 || st === St.Crouch;
-    const kd = s[b + P_KNOCKDOWN]! === 1 || st === St.Knockdown || st === St.KO;
     const base = p === 0 ? P1 : P2;
-    const inHit = s[b + P_HITSTUN]! > 0 || st === St.Hitstun || st === St.Thrown;
-    const inBlock = s[b + P_BLOCKSTUN]! > 0 || st === St.Blockstun;
-    const attacking = st === St.Attack || st === St.Throwing;
+    const inp = poseInputFromState(s, p, ch);
+    const inHit = inp.hitstun;
+    const inBlock = inp.blockstun || st === St.Blockstun;
     const color = inHit ? 0xffffff : base;
+    const dark = inHit ? 0xd8dbe2 : shade(base, 0.62);
+    const build = buildFor(ch);
+    const pose = poseFor(inp, ch);
 
     g.clear();
     g.position.set(x, y);
     g.scale.x = facing;
-    const h = kd ? 40 : crouch ? 100 : 150;
-    const w = 44;
-    // Shadow
-    g.ellipse(0, (FLOOR - y), 34, 8).fill({ color: 0x000000, alpha: 0.5 });
-    // Body silhouette: torso + head; lean forward while attacking, tilt back in hitstun.
-    const lean = attacking ? 8 : inHit ? -10 : 0;
-    g.roundRect(-w / 2 + lean * 0.3, -h, w, h - (kd ? 0 : 30), 10).fill({ color, alpha: 0.95 });
-    if (!kd) g.circle(lean, -h + 6, 17).fill({ color });
-    // Glow rim in player colour
-    g.roundRect(-w / 2 + lean * 0.3, -h, w, h - (kd ? 0 : 30), 10).stroke({ color: 0xffffff, alpha: inBlock ? 0.9 : 0.25, width: inBlock ? 4 : 2 });
-    // Attack telegraph: a bright fist/foot swept forward during active frames.
+    // Shadow shrinks as the fighter rises.
+    const air = Math.max(0, FLOOR - y);
+    g.ellipse(0, air, 34 - Math.min(18, air * 0.08), 8).fill({ color: 0x000000, alpha: 0.5 - Math.min(0.3, air * 0.002) });
+
+    const shoulder: Pt = { x: pose.neck.x + pose.lean, y: pose.neck.y + 4 };
+    const shB: Pt = { x: shoulder.x - build.shoulder * 0.35, y: shoulder.y + 2 };
+    const shF: Pt = { x: shoulder.x + build.shoulder * 0.35, y: shoulder.y + 2 };
+    const hipB: Pt = { x: pose.hip.x - build.shoulder * 0.3, y: pose.hip.y };
+    const hipF: Pt = { x: pose.hip.x + build.shoulder * 0.3, y: pose.hip.y };
+    // Back limbs first (darker), then torso and head, then the front limbs.
+    limb(g, shB, pose.handB, pose.elbowB, build.limb, dark);
+    limb(g, hipB, pose.footB, pose.kneeB, build.limb + 2, dark);
+    g.moveTo(pose.hip.x, pose.hip.y).lineTo(shoulder.x, shoulder.y).stroke({ color, width: build.torso, cap: 'round' });
+    g.circle(pose.head.x + pose.lean * 0.6, pose.head.y, build.headR).fill({ color });
+    // Face band toward the facing direction so the figure reads as looking at the opponent.
+    g.roundRect(pose.head.x + pose.lean * 0.6 + build.headR * 0.15, pose.head.y - 4, build.headR * 0.8, 6, 3).fill({ color: 0x0b0d12, alpha: 0.7 });
+    limb(g, hipF, pose.footF, pose.kneeF, build.limb + 2, color);
+    limb(g, shF, pose.handF, pose.elbowF, build.limb, color);
+    // Rim light so the silhouette separates from the stage; bright while blocking.
+    g.circle(pose.head.x + pose.lean * 0.6, pose.head.y, build.headR).stroke({ color: 0xffffff, alpha: inBlock ? 0.9 : 0.25, width: inBlock ? 3 : 1.5 });
+    // Attack telegraph: a bright glow at the striking limb during active frames.
     const mv = activeHitbox(s, p, ch);
     if (mv) {
       const hb = mv.hitbox;
-      g.roundRect(hb.x, -(hb.y + hb.h), hb.w, hb.h, 8).fill({ color: 0xffffff, alpha: 0.85 });
-      g.roundRect(hb.x - 6, -(hb.y + hb.h) - 6, hb.w + 12, hb.h + 12, 12).stroke({ color: base, alpha: 0.9, width: 3 });
+      const kick = mv.cmd === 'LK' || mv.cmd === 'RK' || mv.cmd === 'LK+RK';
+      const tip = kick ? pose.footF : pose.handF;
+      g.circle(tip.x, tip.y, build.limb + 6).fill({ color: 0xffffff, alpha: 0.9 });
+      g.roundRect(hb.x, -(hb.y + hb.h), hb.w, hb.h, 12).stroke({ color: base, alpha: 0.55, width: 3 });
     }
-    // Block shield
-    if (inBlock) g.roundRect(w / 2 - 2, -h + 10, 10, h - 40, 4).fill({ color: GOLD, alpha: 0.9 });
-
+    // Block shield in front of the guard.
+    if (inBlock) {
+      const top = pose.neck.y + 6;
+      const bottom = pose.down ? -10 : -8;
+      g.roundRect(build.shoulder + 6, top, 10, bottom - top, 4).fill({ color: GOLD, alpha: 0.9 });
+    }
     if (this.showBoxes) {
       const hu = hurtbox(s, p, ch);
       const bx = this.boxes;
@@ -317,4 +334,25 @@ export class Arena {
 function lerpColor(a: number, b: number, t: number): number {
   const ch = (sh: number) => Math.round(((a >> sh) & 0xff) + (((b >> sh) & 0xff) - ((a >> sh) & 0xff)) * t);
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}
+
+/** Two-segment limb from a joint to an end point; `bend` picks which side the middle joint bulges to. */
+function limb(g: Graphics, from: Pt, to: Pt, bend: number, width: number, color: number): void {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  // Perpendicular offset scaled by how far the limb is from fully extended (short limb = deep bend).
+  const reach = Math.min(1, len / 70);
+  const bulge = (1 - reach) * 22 + 4;
+  const mx = (from.x + to.x) / 2 + (-dy / len) * bulge * bend;
+  const my = (from.y + to.y) / 2 + (dx / len) * bulge * bend;
+  g.moveTo(from.x, from.y).lineTo(mx, my).lineTo(to.x, to.y).stroke({ color, width, cap: 'round', join: 'round' });
+  g.circle(to.x, to.y, width * 0.55).fill({ color });
+}
+
+function shade(color: number, k: number): number {
+  const r = Math.round(((color >> 16) & 0xff) * k);
+  const gg = Math.round(((color >> 8) & 0xff) * k);
+  const b = Math.round((color & 0xff) * k);
+  return (r << 16) | (gg << 8) | b;
 }

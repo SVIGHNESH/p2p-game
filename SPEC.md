@@ -250,6 +250,10 @@ Screens:
    The arena host exposes `data-sfx` (enabled) and `data-sfx-played` (count) for tests.
 
 Rendering: 1280x720 logical, scaled to fit, 60 fps.
+Fighters are procedural articulated figures (`src/render/pose.ts` + `Arena.drawFighter`), not sprites: a pure `poseFor(input, character)` maps the sim state (state, frames in state, height, vertical speed, crouch, stun flags, current move) to joint positions (head, neck, hip, hands, feet, bend hints, lean), and the arena strokes two-segment limbs, torso and head in the player colour with darker back limbs.
+Every pose is a function of the snapshot only (no clocks), so rollbacks and replays draw identical figures; idle breathes and walking cycles off `P_STATE_T`.
+Attacks aim the striking limb (hand for `LP`/`RP`, foot for `LK`/`RK`) at the move's hitbox centre: wound back during startup, on target during active frames, easing home over recovery, so the figure can never disagree with the frame data.
+Hitstun leans back, block guards up (gold shield), jumps tuck, knockdown/KO tilt into a lying pose over 8 frames and getup stands over 14; `buildFor` picks limb/torso thickness per archetype (grappler heavy, zoner slim) so the three fighters read differently from the same skeleton.
 
 ## 6. Server (apps/server)
 
@@ -364,6 +368,6 @@ gamep2p/
 
 - Determinism bugs -> fixed-point + `Math.imul`, hash checks, fuzz test, replay download from milestone 2.
 - P2P fails for some ISPs -> TURN on EC2; expect 10-20% relayed sessions.
-- Art scope is the schedule risk -> data-driven characters, placeholder boxes until milestone 3, ship 1 stage if needed, verify asset licences before use.
+- Art scope is the schedule risk -> data-driven characters, procedural pose figures (5.2) instead of sprite atlases until real art exists, ship 1 stage if needed, verify asset licences before use.
 - Background-tab throttling -> Worker-based sim (milestone 1 exit criterion).
 - Single EC2 -> fine for friends; only TURN bandwidth costs anything.
