@@ -169,7 +169,9 @@ test('gamepads drive the title menu and character select (pad 0 = P1, pad 1 = P2
     await page.waitForTimeout(120);
   };
   await openTitle(page);
-  await press(0, [13]); // dpad down -> Training
+  // Title order: Local Versus, Versus CPU, Training - two dpad downs to reach Training.
+  await press(0, [13]);
+  await press(0, [13]);
   await press(0, [0]); // A -> confirm
   const sel = page.getByTestId('select');
   await expect(sel).toBeVisible();
@@ -346,4 +348,27 @@ test('versus CPU: the difficulty cycles on the title and the AI fights a real ma
   const hp = await page.locator('.hp-fill').first().getAttribute('data-hp');
   expect(Number(hp)).toBeLessThan(1);
   await page.screenshot({ path: 'test-results/versus-cpu.png' });
+});
+
+test('menu navigation is audible: cursor, confirm and lock cues fire', async ({ page }) => {
+  await openTitle(page);
+  const html = page.locator('html');
+  // Nothing has been pressed yet, so no AudioContext has been created and no cue has played.
+  await expect(html).not.toHaveAttribute('data-ui-sfx', /\d/);
+  await page.keyboard.press('ArrowDown');
+  await expect(html).toHaveAttribute('data-ui-sfx', '1');
+  // The cursor cue is throttled, so a burst of presses cannot machine-gun one cue per keydown.
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
+  const afterBurst = Number(await html.getAttribute('data-ui-sfx'));
+  expect(afterBurst).toBeGreaterThan(1);
+  expect(afterBurst).toBeLessThanOrEqual(7);
+  // Confirm into character select, then lock a fighter in: both add cues.
+  // Wait out the throttle first, so the confirm cue is never swallowed by the last cursor cue.
+  await page.waitForTimeout(120);
+  await chooseMenu(page, 0);
+  await expect(page.getByTestId('select')).toBeVisible();
+  await page.waitForTimeout(100);
+  await page.keyboard.press('KeyU');
+  await expect(page.getByTestId('select')).toHaveAttribute('data-ready', '10');
+  expect(Number(await html.getAttribute('data-ui-sfx'))).toBeGreaterThan(afterBurst + 1);
 });

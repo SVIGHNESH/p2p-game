@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { Screen } from './App.js';
+import { playUi } from '../audio/ui.js';
 import { CHARACTER_IDS, type CharacterId } from '../match.js';
 import { FIGHTERS } from './fighters.js';
 import { loadStage } from '../prefs.js';
@@ -28,20 +29,26 @@ export function CharacterSelect({ training, cpu, go, back }: { training: boolean
   const both = ready[0] && ready[1];
 
   useEffect(() => {
-    const move = (p: 0 | 1, d: number) => setCursor((c) => {
-      if (st.current.ready[p]) return c;
-      const n = [...c] as [number, number];
-      n[p] = (c[p] + d + CHARACTER_IDS.length) % CHARACTER_IDS.length;
-      return n;
-    });
-    const lock = (p: 0 | 1, v: boolean) => setReady((r) => { const n = [...r] as [boolean, boolean]; n[p] = v; return n; });
+    const move = (p: 0 | 1, d: number) => {
+      if (st.current.ready[p]) return;
+      playUi('move');
+      setCursor((c) => {
+        const n = [...c] as [number, number];
+        n[p] = (c[p] + d + CHARACTER_IDS.length) % CHARACTER_IDS.length;
+        return n;
+      });
+    };
+    const lock = (p: 0 | 1, v: boolean) => {
+      if (st.current.ready[p] !== v) playUi(v ? 'lock' : 'back');
+      setReady((r) => { const n = [...r] as [boolean, boolean]; n[p] = v; return n; });
+    };
     // Training: after P1 locks in, the same keys/pad pick the dummy.
     const p1Target = (): 0 | 1 => (solo && st.current.ready[0] ? 1 : 0);
     const escape = () => {
       const { ready } = st.current;
       if (ready[1] && (!solo || p1Target() === 1)) lock(1, false);
       else if (ready[0]) lock(0, false);
-      else back();
+      else { playUi('back'); back(); }
     };
     const onKey = (e: KeyboardEvent) => {
       const p1Target: 0 | 1 = (solo && st.current.ready[0] ? 1 : 0);
@@ -85,9 +92,13 @@ export function CharacterSelect({ training, cpu, go, back }: { training: boolean
 
   const click = (p: 0 | 1, i: number) => {
     if (ready[p]) return;
+    playUi('move');
     setCursor((c) => { const n = [...c] as [number, number]; n[p] = i; return n; });
   };
-  const toggle = (p: 0 | 1) => setReady((r) => { const n = [...r] as [boolean, boolean]; n[p] = !r[p]; return n; });
+  const toggle = (p: 0 | 1) => {
+    playUi(ready[p] ? 'back' : 'lock');
+    setReady((r) => { const n = [...r] as [boolean, boolean]; n[p] = !r[p]; return n; });
+  };
 
   return (
     <div className="title-bg relative h-full w-full overflow-hidden" data-testid="select" data-ready={`${ready[0] ? 1 : 0}${ready[1] ? 1 : 0}`} data-cursor={`${cursor[0]}${cursor[1]}`} data-training={training ? 1 : 0} data-cpu={cpu ?? ''}>

@@ -1,21 +1,7 @@
 import type { SimEvent } from '@gamep2p/sim';
+import { noise, tone, type SfxContext } from './synth.js';
 
-/**
- * Minimal audio context surface used by Sfx, so tests can pass a fake.
- * Real code passes a WebAudio AudioContext.
- */
-export interface SfxContext {
-  currentTime: number;
-  state: string;
-  destination: AudioNode;
-  resume(): Promise<void>;
-  createOscillator(): OscillatorNode;
-  createGain(): GainNode;
-  createBuffer(channels: number, length: number, sampleRate: number): AudioBuffer;
-  createBufferSource(): AudioBufferSourceNode;
-  createBiquadFilter(): BiquadFilterNode;
-  sampleRate: number;
-}
+export type { SfxContext };
 
 /** Event types that produce a sound. */
 export const SFX_TYPES = ['hit', 'block', 'whiff', 'throw', 'ko', 'round_start', 'jump', 'land', 'dash'] as const;
@@ -103,77 +89,49 @@ export class Sfx {
     if (this.order.length > HISTORY) this.seen.delete(this.order.shift()!);
   }
 
-  private tone(ctx: SfxContext, type: OscillatorType, f0: number, f1: number, dur: number, gain: number): void {
-    const t = ctx.currentTime;
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(f0, t);
-    o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
-    g.gain.setValueAtTime(gain, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    o.connect(g);
-    g.connect(this.master!);
-    o.start(t);
-    o.stop(t + dur);
+  private t(ctx: SfxContext, type: OscillatorType, f0: number, f1: number, dur: number, gain: number, when = 0): void {
+    tone(ctx, this.master!, type, f0, f1, dur, gain, when);
   }
 
-  private noise(ctx: SfxContext, dur: number, gain: number, cutoff: number): void {
-    const t = ctx.currentTime;
-    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const f = ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.value = cutoff;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(gain, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    src.connect(f);
-    f.connect(g);
-    g.connect(this.master!);
-    src.start(t);
-    src.stop(t + dur);
+  private n(ctx: SfxContext, dur: number, gain: number, cutoff: number): void {
+    noise(ctx, this.master!, dur, gain, cutoff);
   }
 
   private synth(ctx: SfxContext, type: SfxType, data: number): void {
     switch (type) {
       case 'hit': {
         const heavy = data >= 90;
-        this.noise(ctx, heavy ? 0.18 : 0.09, heavy ? 0.9 : 0.6, heavy ? 900 : 1800);
-        this.tone(ctx, 'square', heavy ? 160 : 260, 40, heavy ? 0.16 : 0.08, 0.35);
+        this.n(ctx, heavy ? 0.18 : 0.09, heavy ? 0.9 : 0.6, heavy ? 900 : 1800);
+        this.t(ctx, 'square', heavy ? 160 : 260, 40, heavy ? 0.16 : 0.08, 0.35);
         break;
       }
       case 'block':
-        this.noise(ctx, 0.06, 0.35, 3500);
-        this.tone(ctx, 'triangle', 700, 500, 0.06, 0.25);
+        this.n(ctx, 0.06, 0.35, 3500);
+        this.t(ctx, 'triangle', 700, 500, 0.06, 0.25);
         break;
       case 'whiff':
-        this.noise(ctx, 0.08, 0.18, 2500);
+        this.n(ctx, 0.08, 0.18, 2500);
         break;
       case 'throw':
-        this.noise(ctx, 0.14, 0.7, 1200);
-        this.tone(ctx, 'sawtooth', 120, 50, 0.14, 0.3);
+        this.n(ctx, 0.14, 0.7, 1200);
+        this.t(ctx, 'sawtooth', 120, 50, 0.14, 0.3);
         break;
       case 'ko':
-        this.noise(ctx, 0.5, 1, 700);
-        this.tone(ctx, 'sawtooth', 220, 30, 0.6, 0.5);
+        this.n(ctx, 0.5, 1, 700);
+        this.t(ctx, 'sawtooth', 220, 30, 0.6, 0.5);
         break;
       case 'round_start':
-        this.tone(ctx, 'square', 440, 440, 0.08, 0.2);
-        setTimeout(() => this.tone(ctx, 'square', 660, 660, 0.14, 0.2), 110);
+        this.t(ctx, 'square', 440, 440, 0.08, 0.2);
+        this.t(ctx, 'square', 660, 660, 0.14, 0.2, 0.11);
         break;
       case 'jump':
-        this.tone(ctx, 'sine', 300, 600, 0.08, 0.12);
+        this.t(ctx, 'sine', 300, 600, 0.08, 0.12);
         break;
       case 'land':
-        this.noise(ctx, 0.05, 0.25, 600);
+        this.n(ctx, 0.05, 0.25, 600);
         break;
       case 'dash':
-        this.noise(ctx, 0.07, 0.15, 4000);
+        this.n(ctx, 0.07, 0.15, 4000);
         break;
     }
   }

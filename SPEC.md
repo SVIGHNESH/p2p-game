@@ -276,6 +276,10 @@ Screens:
    Rollback safety: each (frame, type, player) key plays at most once per match, so frames re-simulated after a rollback never repeat a sound; mispredicted sounds are not retracted.
    The AudioContext is created lazily on the first sound, which is always after the menu key press that started the fight, so the autoplay policy never blocks it.
    The arena host exposes `data-sfx` (enabled) and `data-sfx-played` (count) for tests.
+   Menus are not silent either: `apps/web/src/audio/ui.ts` synthesises five cues - cursor `move`, `confirm`, `back`, fighter `lock` and an option `toggle` - shared by the Title/Results menu hook, character select (cursor, lock in, unlock, Esc) and Settings (every option bump).
+   They run through one process-wide `UiSfx` on the same volume preference, are throttled to one cue per `UI_THROTTLE_MS` (45 ms) so a held arrow key cannot machine-gun, and every cue is triggered by a real key, pad button or click, so the AudioContext is still only created inside a user gesture.
+   Unlike the fight SFX, the menu cues pick up a volume change immediately (`setUiVolumeStep`), so the Settings volume row previews itself as it is bumped.
+   Both synths are built from the two generators in `apps/web/src/audio/synth.ts` (`tone`, `noise`), which schedule on the audio clock - the round-start second note now uses that offset instead of a `setTimeout`, which drifted under main-thread load.
 
 Rendering: 1280x720 logical, scaled to fit, 60 fps.
 The sim advances at a fixed 60 Hz in the Worker while the display ticks at the monitor's rate, so the renderer interpolates between the last two snapshots (`src/render/interp.ts`): each ticker frame places the fighters, their boxes, the projectiles and the parallax camera `elapsed / 16.67 ms` of the way from the previous sim frame to the current one.
