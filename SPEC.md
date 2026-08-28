@@ -183,6 +183,9 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
   Gamepad standard mapping: dpad or left stick = directions, `X/Y` = LP/RP, `A/B` = LK/RK; pad 0 is P1, pad 1 is P2.
   Stick directions use a Schmitt trigger (`src/input/axis.ts`): a direction turns on past `AXIS_ON` (0.5) but only turns off once the stick falls back below `AXIS_OFF` (0.3).
   With a single threshold a stick resting near 0.5 chatters, so a walk stutters, a held crouch drops out, and in menus each wobble fires a fresh rising edge and jumps the cursor an extra cell; the same thresholds are used by the fight poller and by `padNavMask`.
+  While a match runs, `InputPoller.attach` polls both pads every `PAD_POLL_MS` (4 ms) instead of only at sample time.
+  A pad has no events, so before this the keyboard flushed a press to the Worker the instant it arrived while an identical pad press waited up to a full display frame, and a press that began and ended inside one frame was never seen at all.
+  The poll flushes the new mask on any change and latches pad attack rising edges (`LATCH_MASK` only, same rule as the keyboard) until the next `sample()`, so pads and keys now have the same latency and the same sub-frame tap guarantee.
 - Bindings are stored in `localStorage` key `gamep2p.bindings.v1` as `[Bindings, Bindings]` of key codes; unknown keys fall back to defaults.
 - Worker loop: a 4 ms `setInterval` checks `performance.now()` against a fixed 16.67 ms schedule and steps at most 4 frames per wake, resyncing the schedule if it falls further behind, so timer drift never changes sim speed.
   Each stepped frame posts a copy of the state (`Int32Array.slice()`, transferred) plus that frame's events.

@@ -169,3 +169,38 @@ describe('menu stick hysteresis', () => {
     expect(e.next([pad([], [0, 0.6])], 40)).toEqual([NAV.down]);
   });
 });
+
+describe('pad poll latch', () => {
+  it('surfaces a polled pad mask at the next sample without re-reading the pads', () => {
+    const poller = new InputPoller([DEFAULT_P1, DEFAULT_P2]);
+    expect(poller.pollPads([pad([15]), null])).toBe(true);
+    expect(poller.sample()).toEqual([IN_RIGHT, 0]);
+    // Nothing changed since, so the same held direction is still reported.
+    expect(poller.pollPads([pad([15]), null])).toBe(false);
+    expect(poller.sample()).toEqual([IN_RIGHT, 0]);
+  });
+
+  it('keeps an attack that is pressed and released between two samples', () => {
+    const poller = new InputPoller([DEFAULT_P1, DEFAULT_P2]);
+    poller.pollPads([pad([2]), null]);
+    poller.pollPads([pad([]), null]);
+    expect(poller.sample()[0]).toBe(IN_LP);
+    // The latch is one-shot: the next sample sees the released pad.
+    expect(poller.sample()[0]).toBe(0);
+  });
+
+  it('never latches a direction, so a sub-frame flick cannot stick', () => {
+    const poller = new InputPoller([DEFAULT_P1, DEFAULT_P2]);
+    poller.pollPads([pad([15]), null]);
+    poller.pollPads([pad([]), null]);
+    expect(poller.sample()[0]).toBe(0);
+  });
+
+  it('polls both pads independently and reports a disconnect as neutral', () => {
+    const poller = new InputPoller([DEFAULT_P1, DEFAULT_P2]);
+    poller.pollPads([pad([12]), pad([0])]);
+    expect(poller.sample()).toEqual([IN_UP, IN_LK]);
+    expect(poller.pollPads([null, pad([0])])).toBe(true);
+    expect(poller.sample()).toEqual([0, IN_LK]);
+  });
+});
