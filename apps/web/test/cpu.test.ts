@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createState, fp, IN_DOWN, IN_LEFT, IN_LK, IN_LP, IN_RIGHT, IN_RK, IN_RP, MAX_HP, P1_BASE, P2_BASE, parseCharacter, P_HP, P_MOVE, P_STATE, P_STATE_T, P_X, S_PHASE, step, type Character } from '@gamep2p/sim';
+import { createState, fp, IN_DOWN, IN_LEFT, IN_LK, IN_LP, IN_RIGHT, IN_RK, IN_RP, MAX_HP, P1_BASE, P2_BASE, parseCharacter, P_HP, P_MOVE, P_STATE, P_STATE_T, P_X, P_Y, S_PHASE, step, type Character } from '@gamep2p/sim';
 import kaelJson from '@gamep2p/sim/characters/kael.json';
 import brakJson from '@gamep2p/sim/characters/brak.json';
-import { APPROACH_RANGE, ATTACK_RANGE, CPU_TUNING, Cpu, dirMask, THROW_RANGE } from '../src/worker/cpu.js';
+import { AIR_ATTACK_RANGE, ANTI_AIR_RANGE, APPROACH_RANGE, ATTACK_RANGE, CPU_TUNING, Cpu, dirMask, THROW_RANGE } from '../src/worker/cpu.js';
 
 const KAEL: Character = parseCharacter(kaelJson);
 const BRAK: Character = parseCharacter(brakJson);
@@ -185,9 +185,9 @@ describe('Cpu difficulty', () => {
 
   it('fires the desperation super only once it is armed', () => {
     const sup = KAEL.moves.find((m) => m.requiresHpBelowPct !== undefined)!;
-    const armed = simRun(new Cpu(3, 'hard', KAEL), [KAEL, KAEL], 900, Math.floor((MAX_HP * sup.requiresHpBelowPct!) / 100));
+    const armed = simRun(new Cpu(3, 'hard', KAEL), [KAEL, KAEL], 1800, Math.floor((MAX_HP * sup.requiresHpBelowPct!) / 100));
     expect(armed).toContain(sup.name);
-    const healthy = simRun(new Cpu(3, 'hard', KAEL), [KAEL, KAEL], 900, MAX_HP);
+    const healthy = simRun(new Cpu(3, 'hard', KAEL), [KAEL, KAEL], 1800, MAX_HP);
     expect(healthy).not.toContain(sup.name);
   });
 
@@ -207,4 +207,39 @@ describe('Cpu difficulty', () => {
     const masks = run(new Cpu(9, 'hard'), fight(560, 700), 300);
     expect(masks.every((m) => (m & (IN_LK | IN_RK)) !== (IN_LK | IN_RK))).toBe(true);
   });
+
+  it('presses an air normal during its own jump-in', () => {
+    // The sim rejects every ground move while airborne, so before this a jump-in was empty air.
+    const names = simRun(new Cpu(7, 'normal', KAEL), [KAEL, KAEL], 1200);
+    const air = KAEL.moves.filter((m) => m.air).map((m) => m.name);
+    expect(names.some((n) => air.includes(n))).toBe(true);
+    // A CPU with no character (the training dummy) has no air moves to press.
+    const s = fight(560, 560 + AIR_ATTACK_RANGE - 20);
+    s[P2_BASE + P_Y] = fp(60);
+    expect(run(new Cpu(7, 'normal'), s, 120).every((m) => (m & (IN_LP | IN_RP | IN_LK | IN_RK)) === 0)).toBe(true);
+  });
+
+  it('anti-airs a jumping opponent with a launching move', () => {
+    // rising_dragon is forward,down,downforward + RP, and it is the only KAEL motion starting with
+    // a bare forward - which for a CPU on the right (facing left) is IN_LEFT.
+    const want = [IN_LEFT, IN_LEFT, IN_DOWN, IN_DOWN, IN_DOWN | IN_LEFT, IN_DOWN | IN_LEFT, IN_RP];
+    const dragons = (airborne: boolean) => {
+      const s = fight(560, 560 + ANTI_AIR_RANGE - 20);
+      if (airborne) s[P1_BASE + P_Y] = fp(70);
+      const masks = run(new Cpu(2, 'normal', KAEL), s, 600);
+      return masks.filter((_, i) => want.every((w, k) => masks[i + k] === w)).length;
+    };
+    // Against a grounded opponent the launcher is just one of three specials rolled at 30%;
+    // against a jumping one it is the dedicated answer, so it comes out several times as often.
+    expect(dragons(true)).toBeGreaterThan(3 * dragons(false));
+  });
+
+  it('never reaches for a throw while the opponent is airborne', () => {
+    const s = fight(560, 560 + THROW_RANGE - 10);
+    s[P1_BASE + P_Y] = fp(50);
+    // No character, so no anti-air is available either: the guard on the throw is what has to hold.
+    const masks = run(new Cpu(13, 'hard'), s, 400);
+    expect(masks.every((m) => (m & (IN_LP | IN_RP)) !== (IN_LP | IN_RP))).toBe(true);
+  });
+
 });

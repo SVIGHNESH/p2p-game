@@ -16,6 +16,7 @@ import {
   P_STATE,
   P_STATE_T,
   P_X,
+  P_Y,
   Phase,
   PState,
   S_PHASE,
@@ -31,6 +32,10 @@ import {
 export const ATTACK_RANGE = 105;
 export const THROW_RANGE = 62;
 export const APPROACH_RANGE = 240;
+/** A jumping opponent inside this range is close enough that an anti-air will catch them. */
+export const ANTI_AIR_RANGE = 130;
+/** How close the CPU has to be, while airborne, before its jump-in attack is worth pressing. */
+export const AIR_ATTACK_RANGE = 115;
 /** Frames between decisions: the CPU cannot react faster than a human's ~10 frame reaction. */
 export const REACT_FRAMES = 10;
 
@@ -86,6 +91,11 @@ export const MOTION_HOLD = 2;
 export interface CpuSpecial {
   motion: Move['motion'];
   mask: number;
+}
+
+/** True for a ground move that launches, i.e. the character's anti-air. */
+function launches(m: Move): boolean {
+  return m.ground && !m.air && m.launch > 0 && m.requiresHpBelowPct === undefined;
 }
 
 /**
@@ -151,6 +161,13 @@ export class Cpu {
   private readonly specials: CpuSpecial[] = [];
   /** The desperation super (a button pair, no motion) and the HP percentage that arms it. */
   private readonly superMove: { mask: number; pct: number } | null = null;
+  /**
+   * The move used against a jumping opponent: the character's launching special (a dragon punch)
+   * when it has one, otherwise its launching normal. Both exist on every shipped character.
+   */
+  private readonly antiAir: CpuSpecial | null = null;
+  /** Air normals, pressed during the CPU's own jump-ins; empty when it was given no character. */
+  private readonly airMoves: number[] = [];
 
   /**
    * `char` is the CPU-controlled fighter's parsed character. Without it the CPU still plays, it
@@ -160,14 +177,26 @@ export class Cpu {
   constructor(seed = 0x9e3779b9, difficulty: CpuDifficulty = 'normal', char?: Character) {
     this.rng = seed | 0;
     this.t = CPU_TUNING[difficulty];
+    let aaNormal: CpuSpecial | null = null;
     for (const m of char?.moves ?? []) {
-      if (!m.ground || m.air) continue;
+      if (m.air) {
+        this.airMoves.push(CMD_MASK[m.cmd]);
+        continue;
+      }
+      if (!m.ground) continue;
+      if (launches(m)) {
+        const cand: CpuSpecial = { motion: m.motion, mask: CMD_MASK[m.cmd] };
+        // A launching special outranks a launching normal: it is the character's real reversal.
+        if (m.motion.length > 0) this.antiAir ??= cand;
+        else aaNormal ??= cand;
+      }
       if (m.requiresHpBelowPct !== undefined) {
         if (this.superMove === null && m.motion.length === 0) this.superMove = { mask: CMD_MASK[m.cmd], pct: m.requiresHpBelowPct };
         continue;
       }
       if (m.motion.length > 0) this.specials.push({ motion: m.motion, mask: CMD_MASK[m.cmd] });
     }
+    this.antiAir ??= aaNormal;
   }
 
   reset(): void {
@@ -243,6 +272,27 @@ export class Cpu {
     const toward = this.toward(s, base, foe);
     const away = this.away(s, base, foe);
 
+    // The CPU can act during its own jump (PState.Jump is actionable) but every ground button is
+    // rejected by the sim's air/ground move filter, so without this a jump-in was always empty.
+    if (s[base + P_Y]! > 0) {
+      if (this.airMoves.length > 0 && dist <= AIR_ATTACK_RANGE) {
+        this.hold = PRESS_FRAMES;
+        return this.airMoves[this.roll() % this.airMoves.length]!;
+      }
+      this.hold = 2;
+      return dist > AIR_ATTACK_RANGE ? toward : 0;
+    }
+
+    const foeAir = s[foe + P_Y]! > 0;
+    // Anti-air: a jumping opponent is the one situation a launcher is for, and it is also the one
+    // situation where blocking low or reaching for a throw does nothing at all.
+    if (foeAir && this.antiAir && this.cooldown === 0 && dist <= ANTI_AIR_RANGE) {
+      this.cooldown = this.t.cooldown;
+      if (this.antiAir.motion.length > 0) return this.startSpecial(this.antiAir, s[base + P_FACING]!);
+      this.hold = PRESS_FRAMES;
+      return this.antiAir.mask;
+    }
+
     // Defence first: an incoming attack in range is blocked, sometimes crouch-blocked.
     if (threatening(s, foe) && dist < ATTACK_RANGE + 40 && (this.t.block >= 100 || this.roll() < this.t.block)) {
       this.hold = 6;
@@ -265,7 +315,7 @@ export class Cpu {
       return this.startSpecial(sp, s[base + P_FACING]!);
     }
 
-    if (dist <= THROW_RANGE && this.cooldown === 0 && this.roll() < this.t.throwChance) {
+    if (dist <= THROW_RANGE && !foeAir && this.cooldown === 0 && this.roll() < this.t.throwChance) {
       this.cooldown = 40;
       this.hold = PRESS_FRAMES;
       return IN_LP | IN_RP;
