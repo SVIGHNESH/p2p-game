@@ -117,3 +117,49 @@ describe('buffered throw', () => {
     expect(s[L.P1_BASE + L.P_STATE]).not.toBe(PState.Throwing);
   });
 });
+
+describe('stun and knockdown input buffer', () => {
+  /** Force P1 into grounded hitstun for `frames` frames. */
+  function stun(s: Int32Array, frames: number): void {
+    s[L.P1_BASE + L.P_STATE] = PState.Hitstun;
+    s[L.P1_BASE + L.P_STATE_T] = 0;
+    s[L.P1_BASE + L.P_HITSTUN] = frames;
+  }
+
+  it('a button pressed near the end of hitstun fires on the first actionable frame', () => {
+    const { s, tick } = fightReady();
+    stun(s, 10);
+    tick(0, 0, 8);
+    expect(s[L.P1_BASE + L.P_STATE]).toBe(PState.Hitstun);
+    tick(I.IN_RK, 0); // roundhouse, long enough to still be running when we look
+    tick(0, 0, 4);
+    expect(s[L.P1_BASE + L.P_STATE]).toBe(PState.Attack);
+    expect(s[L.P1_BASE + L.P_MOVE]).toBe(idx('roundhouse'));
+  });
+
+  it('a press early in a long hitstun expires instead of firing on recovery', () => {
+    const { s, tick } = fightReady();
+    stun(s, 20);
+    tick(I.IN_RK, 0);
+    tick(0, 0, 24);
+    expect(s[L.P1_BASE + L.P_STATE]).not.toBe(PState.Attack);
+  });
+
+  it('a throw pressed during hitstun fires on the first actionable frame', () => {
+    const { s, tick } = fightReady(60);
+    stun(s, 10);
+    tick(0, 0, 8);
+    tick(I.IN_LP | I.IN_RP, 0);
+    tick(0, 0, 3);
+    expect(s[L.P1_BASE + L.P_STATE]).toBe(PState.Throwing);
+  });
+
+  it('a press during knockdown decays and does not survive the whole getup', () => {
+    const { s, tick } = fightReady();
+    s[L.P1_BASE + L.P_STATE] = PState.Knockdown;
+    s[L.P1_BASE + L.P_STATE_T] = 0;
+    tick(I.IN_RK, 0);
+    tick(0, 0, 60);
+    expect(s[L.P1_BASE + L.P_STATE]).not.toBe(PState.Attack);
+  });
+});

@@ -119,7 +119,7 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
   - Wall/corner: pushback transfers to attacker when defender is at the wall.
 - Systems: walk, back-dash, dash (double-tap forward/back within 10 f), jump, block (hold back; high/mid/low: highs whiff on crouchers, lows hit standing block, mids hit crouch block), throws (LP+RP, tech with LP or RP within 8 f), KO, round timer, sudden death.
 - Cancels only trigger on contact (hit or block), never on whiff, so cancel chains are a reward for landing the first hit.
-- Input buffer: a button pressed during the last 4 frames of recovery/blockstun/getup/dash fires on the first actionable frame.
+- Input buffer: a button pressed during the last 4 frames of recovery/blockstun/hitstun/knockdown/getup/dash fires on the first actionable frame. Buffering during hitstun and knockdown makes a reversal on wake-up reliable, and it also means the buffer decays in those states instead of a stale press surviving a long combo.
 - The buffer also runs while airborne, so a ground button pressed on the way down fires on the first grounded frame instead of being dropped. An air move on that button still wins: the jump state tries `findMove(air)` first and only buffers the press when no air move matches, and an air attack in progress cannot restart, so its late presses always buffer. The window is the same 4 frames, so a press early in a jump has expired by landing.
 - Round draw (double KO or equal HP at time over) awards a round to both players.
   If that makes both reach the win target, a sudden-death round is played at 20% HP.

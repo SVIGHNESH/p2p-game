@@ -235,7 +235,8 @@ const BUF_THROW = -2;
 function bufferPress(s: Int32Array, p: 0 | 1, input: number, ch: Character): void {
   const b = L.pbase(p);
   const st = s[b + L.P_STATE]!;
-  if (st === PState.Attack || st === PState.Blockstun || st === PState.Getup || st === PState.Dash || st === PState.Backdash || st === PState.Jump) {
+  if (st === PState.Attack || st === PState.Blockstun || st === PState.Hitstun || st === PState.Knockdown ||
+      st === PState.Getup || st === PState.Dash || st === PState.Backdash || st === PState.Jump) {
     const prev = s[b + L.P_PREV_IN]!;
     const pressed = input & ~prev;
     // Throw outranks a normal, same as in grounded neutral.
@@ -296,6 +297,7 @@ function updatePlayer(s: Int32Array, p: 0 | 1, input: number, chars: Chars, ev: 
       return;
 
     case PState.Hitstun: {
+      bufferPress(s, p, input, ch);
       if (airborne) {
         // Air hitstun lasts until landing; handled in physics().
         return;
@@ -311,6 +313,7 @@ function updatePlayer(s: Int32Array, p: 0 | 1, input: number, chars: Chars, ev: 
       return;
     }
     case PState.Knockdown: {
+      bufferPress(s, p, input, ch);
       s[b + L.P_VX] = idiv(imul(s[b + L.P_VX]!, 3), 4);
       if (t >= 30 && !airborne) { s[b + L.P_STATE] = PState.Getup; s[b + L.P_STATE_T] = 0; s[b + L.P_COMBO] = 0; s[b + L.P_AIR_HITS] = 0; }
       return;
