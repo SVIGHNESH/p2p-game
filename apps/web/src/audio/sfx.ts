@@ -1,5 +1,5 @@
 import type { SimEvent } from '@gamep2p/sim';
-import { limiter, noise, tone, type SfxContext } from './synth.js';
+import { limiter, noise, rampGain, tone, type SfxContext } from './synth.js';
 
 export type { SfxContext };
 
@@ -49,7 +49,7 @@ export class Sfx {
 
   setVolume(v: number): void {
     this.volume = v;
-    if (this.master) this.master.gain.value = v;
+    if (this.master && this.ctx) rampGain(this.master, v, this.ctx.currentTime);
   }
 
   /** Feed one frame's events. Returns how many sounds were started. */

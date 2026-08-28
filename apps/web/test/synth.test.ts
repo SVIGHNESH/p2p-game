@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ATTACK_S, envelope, LIMIT_DB, LIMIT_RATIO, limiter, noise, tone, type SfxContext } from '../src/audio/synth.js';
+import { ATTACK_S, envelope, LIMIT_DB, LIMIT_RATIO, limiter, noise, rampGain, tone, VOL_RAMP_S, type SfxContext } from '../src/audio/synth.js';
 
 function spyCtx() {
   const starts: number[] = [];
@@ -120,5 +120,46 @@ describe('limiter', () => {
   it('falls back to the destination when the context has no compressor', () => {
     const dest = {} as AudioNode;
     expect(limiter({ destination: dest } as unknown as SfxContext)).toBe(dest);
+  });
+});
+
+describe('rampGain', () => {
+  /** A param that records every scheduling call, with setTargetAtTime available. */
+  function smoothParam() {
+    const calls: [string, ...number[]][] = [];
+    return {
+      calls,
+      p: {
+        value: 0.4,
+        cancelScheduledValues(t: number) { calls.push(['cancel', t]); },
+        setValueAtTime(v: number, t: number) { calls.push(['set', t, v]); },
+        setTargetAtTime(v: number, t: number, tc: number) { calls.push(['target', t, v, tc]); },
+      } as unknown as AudioParam,
+    };
+  }
+
+  it('cancels, anchors at the current value, then approaches the new one', () => {
+    const { calls, p } = smoothParam();
+    rampGain({ gain: p } as GainNode, 0.9, 2);
+    expect(calls).toEqual([['cancel', 2], ['set', 2, 0.4], ['target', 2, 0.9, VOL_RAMP_S / 3]]);
+  });
+
+  it('can smooth all the way to silence', () => {
+    const { calls, p } = smoothParam();
+    rampGain({ gain: p } as GainNode, 0, 0);
+    expect(calls[calls.length - 1]).toEqual(['target', 0, 0, VOL_RAMP_S / 3]);
+  });
+
+  it('falls back to an instant assignment when the context has no setTargetAtTime', () => {
+    const p = { value: 0.4, setValueAtTime() {}, exponentialRampToValueAtTime() {} } as unknown as AudioParam;
+    rampGain({ gain: p } as GainNode, 0.25, 1);
+    expect(p.value).toBe(0.25);
+  });
+
+  it('never uses a linear ramp, so the music voice discriminator stays intact', () => {
+    const { calls, p } = smoothParam();
+    rampGain({ gain: p } as GainNode, 0.5, 0);
+    expect(calls.some((c) => c[0] === 'linear')).toBe(false);
+    expect(VOL_RAMP_S).toBeGreaterThan(0);
   });
 });

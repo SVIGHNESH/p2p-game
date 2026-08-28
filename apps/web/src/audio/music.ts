@@ -1,5 +1,5 @@
 import { loadMusicVolume, musicGain } from '../prefs.js';
-import { tone, type SfxContext } from './synth.js';
+import { rampGain, tone, type SfxContext } from './synth.js';
 
 /**
  * Procedural background music (no assets).
@@ -164,7 +164,7 @@ export class Music {
 
   setVolume(v: number): void {
     this.volume = v;
-    if (this.master) this.master.gain.value = v;
+    if (this.master && this.ctx) rampGain(this.master, v, this.ctx.currentTime);
     if (v <= 0) this.play(null);
   }
 

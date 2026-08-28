@@ -1,5 +1,5 @@
 import { loadSfxVolume, sfxGain } from '../prefs.js';
-import { noise, tone, type SfxContext } from './synth.js';
+import { noise, rampGain, tone, type SfxContext } from './synth.js';
 
 /**
  * Menu sound cues. Every one is triggered by a deliberate player action (a key, a pad button or a
@@ -43,7 +43,7 @@ export class UiSfx {
 
   setVolume(v: number): void {
     this.volume = v;
-    if (this.master) this.master.gain.value = v;
+    if (this.master && this.ctx) rampGain(this.master, v, this.ctx.currentTime);
   }
 
   /** Play one cue. Returns true when a sound was actually started. */

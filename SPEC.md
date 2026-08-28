@@ -322,6 +322,9 @@ Screens:
    Both generators share one `envelope`: an exponential rise from silence to full gain over `ATTACK_S` (4 ms) before the decay, because a voice that opens at full gain on its first sample is a waveform discontinuity and is heard as a click in front of the sound - most obvious on the short, repeated cues (block, whiff, dash, menu clicks).
    The attack is capped at a quarter of the sound's duration so it never softens a short one, and every ramp target stays above zero since an exponential ramp cannot reach it.
    The fight SFX bus does not connect to the output directly: its master gain feeds a near-brickwall `DynamicsCompressor` (`limiter`, threshold -6 dB, ratio 20, 3 ms attack) first, because the per-sound gains are summed raw and a heavy hit (0.9 + 0.35) landing with a KO or a `land` exceeds full scale, which the device hard-clips into a crackle on exactly the loudest moments; a context without the node falls back to the destination unchanged.
+   A volume change is smoothed, not assigned: `rampGain` anchors the bus's master gain at its current value and approaches the new one with `setTargetAtTime` over ~20 ms (`VOL_RAMP_S`).
+   Settings previews itself while music plays, so dragging a volume slider used to step the gain once per frame and each step was an audible zipper click on the sustained tone.
+   The approach is exponential rather than linear, so it can reach silence and does not disturb the music crossfade's use of linear ramps; contexts without `setTargetAtTime` fall back to the instant assignment.
 
 Rendering: 1280x720 logical, scaled to fit, 60 fps.
 The sim advances at a fixed 60 Hz in the Worker while the display ticks at the monitor's rate, so the renderer interpolates between the last two snapshots (`src/render/interp.ts`): each ticker frame places the fighters, their boxes, the projectiles and the parallax camera `elapsed / 16.67 ms` of the way from the previous sim frame to the current one.

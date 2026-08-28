@@ -133,3 +133,32 @@ export function limiter(ctx: SfxContext): AudioNode {
   c.connect(ctx.destination);
   return c;
 }
+
+/**
+ * Time constant of a master-volume change, in seconds.
+ *
+ * Volume steps were applied with `gain.value = v`, i.e. a jump on the next sample. Settings previews
+ * itself while the menu music plays, so dragging the slider stepped the gain ten times in as many
+ * frames and each step was an audible zipper click on the sustained tone. Smoothing over ~20 ms is
+ * short enough to feel instant and long enough to remove the discontinuity.
+ */
+export const VOL_RAMP_S = 0.02;
+
+/**
+ * Move a bus's master gain to `v` without a discontinuity.
+ *
+ * Uses `setTargetAtTime`, an exponential approach that (unlike the exponential ramps used for note
+ * envelopes) can target zero, and that is not a linear ramp - so the music crossfade's voice
+ * discriminator is unaffected. Contexts and test fakes without the method fall back to the old
+ * instant assignment.
+ */
+export function rampGain(g: GainNode, v: number, now: number): void {
+  const p = g.gain as AudioParam & Partial<AudioParam>;
+  if (typeof p.setTargetAtTime !== 'function') {
+    p.value = v;
+    return;
+  }
+  p.cancelScheduledValues?.(now);
+  p.setValueAtTime(p.value, now);
+  p.setTargetAtTime(v, now, VOL_RAMP_S / 3);
+}
