@@ -1,4 +1,5 @@
 import { ACTION_BIT, ACTIONS, type Bindings } from './bindings.js';
+import { axisHeld } from './axis.js';
 import { LATCH_MASK } from './latch.js';
 
 /**
@@ -10,6 +11,8 @@ export class InputPoller {
   /** Attack keys pressed since the last sample(), so a sub-frame tap still reaches the sim. */
   private readonly tapped = new Set<string>();
   private bindings: [Bindings, Bindings];
+  /** Last pad-derived mask per player, so stick directions get release hysteresis. */
+  private padPrev: [number, number] = [0, 0];
 
   constructor(bindings: [Bindings, Bindings]) {
     this.bindings = bindings;
@@ -68,21 +71,31 @@ export class InputPoller {
       if (this.held.has(b[a])) mask |= ACTION_BIT[a];
       else if (this.tapped.has(b[a])) mask |= ACTION_BIT[a] & LATCH_MASK;
     }
-    if (pad) mask |= padMask(pad);
+    if (pad) {
+      const pm = padMask(pad, this.padPrev[p]);
+      this.padPrev[p] = pm;
+      mask |= pm;
+    } else this.padPrev[p] = 0;
     return mask;
   }
 }
 
-/** Standard mapping: dpad/left stick = directions, X/Y = punches, A/B = kicks (face buttons 2,3 / 0,1). */
-export function padMask(pad: Gamepad): number {
+/**
+ * Standard mapping: dpad/left stick = directions, X/Y = punches, A/B = kicks (face buttons 2,3 / 0,1).
+ *
+ * `prev` is the mask this same pad produced last sample; it selects the release threshold for the
+ * stick axes. It defaults to 0, so a one-shot caller gets the plain AXIS_ON behaviour.
+ */
+export function padMask(pad: Gamepad, prev = 0): number {
   let m = 0;
   const btn = (i: number) => (pad.buttons[i]?.pressed ?? false);
   const ax = pad.axes[0] ?? 0;
   const ay = pad.axes[1] ?? 0;
-  if (btn(12) || ay < -0.5) m |= ACTION_BIT.up;
-  if (btn(13) || ay > 0.5) m |= ACTION_BIT.down;
-  if (btn(14) || ax < -0.5) m |= ACTION_BIT.left;
-  if (btn(15) || ax > 0.5) m |= ACTION_BIT.right;
+  const axis = (v: number, sign: 1 | -1, bit: number) => axisHeld(v, sign, (prev & bit) !== 0);
+  if (btn(12) || axis(ay, -1, ACTION_BIT.up)) m |= ACTION_BIT.up;
+  if (btn(13) || axis(ay, 1, ACTION_BIT.down)) m |= ACTION_BIT.down;
+  if (btn(14) || axis(ax, -1, ACTION_BIT.left)) m |= ACTION_BIT.left;
+  if (btn(15) || axis(ax, 1, ACTION_BIT.right)) m |= ACTION_BIT.right;
   if (btn(2)) m |= ACTION_BIT.LP;
   if (btn(3)) m |= ACTION_BIT.RP;
   if (btn(0)) m |= ACTION_BIT.LK;

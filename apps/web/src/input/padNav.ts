@@ -1,3 +1,5 @@
+import { axisHeld } from './axis.js';
+
 /**
  * Gamepad menu navigation (SPEC 5.1 "gamepad-first menus"). Reads the standard mapping into a small
  * button set and reports rising edges only, so a held button fires once. Pad 0 -> P1, pad 1 -> P2.
@@ -18,16 +20,23 @@ export const DAS_MS = 400;
 /** Interval between repeats once it has started (auto-repeat rate). */
 export const ARR_MS = 90;
 
-/** Standard mapping: dpad/left stick (deadzone 0.5) = directions, A/X = ok, B/Y = back. */
-export function padNavMask(pad: Gamepad | null | undefined): NavMask {
+/**
+ * Standard mapping: dpad/left stick = directions, A/X = ok, B/Y = back.
+ *
+ * `prev` is the mask this pad produced last poll; it selects the stick release threshold (see
+ * `axisHeld`) so a stick resting on the deadzone edge cannot chatter the cursor. It defaults to 0,
+ * which is the plain AXIS_ON behaviour.
+ */
+export function padNavMask(pad: Gamepad | null | undefined, prev = 0): NavMask {
   if (!pad) return 0;
   const btn = (i: number) => pad.buttons[i]?.pressed ?? false;
   const ax = pad.axes[0] ?? 0, ay = pad.axes[1] ?? 0;
+  const axis = (v: number, sign: 1 | -1, bit: number) => axisHeld(v, sign, (prev & bit) !== 0);
   let m = 0;
-  if (btn(12) || ay < -0.5) m |= NAV.up;
-  if (btn(13) || ay > 0.5) m |= NAV.down;
-  if (btn(14) || ax < -0.5) m |= NAV.left;
-  if (btn(15) || ax > 0.5) m |= NAV.right;
+  if (btn(12) || axis(ay, -1, NAV.up)) m |= NAV.up;
+  if (btn(13) || axis(ay, 1, NAV.down)) m |= NAV.down;
+  if (btn(14) || axis(ax, -1, NAV.left)) m |= NAV.left;
+  if (btn(15) || axis(ax, 1, NAV.right)) m |= NAV.right;
   if (btn(0) || btn(2)) m |= NAV.ok;
   if (btn(1) || btn(3)) m |= NAV.back;
   return m;
@@ -49,8 +58,8 @@ export class PadEdges {
   next(pads: ArrayLike<Gamepad | null> = navigator.getGamepads?.() ?? [], now = 0): number[] {
     const out: number[] = [];
     for (let i = 0; i < pads.length; i++) {
-      const nowMask = padNavMask(pads[i]);
       const prev = this.prev[i] ?? 0;
+      const nowMask = padNavMask(pads[i], prev);
       let fired = nowMask & ~prev;
       const due = (this.due[i] ??= {});
       for (const bit of [NAV.up, NAV.down, NAV.left, NAV.right]) {

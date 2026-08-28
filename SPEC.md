@@ -180,7 +180,9 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
   Only `LP/RP/LK/RK` latch (`LATCH_MASK`) - carrying a direction into a later frame could produce left+right at once and corrupt motion inputs.
   The latch is reset on start/stop/pause-teardown and bypassed during replay playback, so recorded input streams stay reproducible; latched frames are what gets recorded, so replays match what was played.
 - Default keyboard: P1 `WASD` + `UIJK`, P2 arrows + numpad `4/5/1/2`.
-  Gamepad standard mapping: dpad or left stick (deadzone 0.5) = directions, `X/Y` = LP/RP, `A/B` = LK/RK; pad 0 is P1, pad 1 is P2.
+  Gamepad standard mapping: dpad or left stick = directions, `X/Y` = LP/RP, `A/B` = LK/RK; pad 0 is P1, pad 1 is P2.
+  Stick directions use a Schmitt trigger (`src/input/axis.ts`): a direction turns on past `AXIS_ON` (0.5) but only turns off once the stick falls back below `AXIS_OFF` (0.3).
+  With a single threshold a stick resting near 0.5 chatters, so a walk stutters, a held crouch drops out, and in menus each wobble fires a fresh rising edge and jumps the cursor an extra cell; the same thresholds are used by the fight poller and by `padNavMask`.
 - Bindings are stored in `localStorage` key `gamep2p.bindings.v1` as `[Bindings, Bindings]` of key codes; unknown keys fall back to defaults.
 - Worker loop: a 4 ms `setInterval` checks `performance.now()` against a fixed 16.67 ms schedule and steps at most 4 frames per wake, resyncing the schedule if it falls further behind, so timer drift never changes sim speed.
   Each stepped frame posts a copy of the state (`Int32Array.slice()`, transferred) plus that frame's events.

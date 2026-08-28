@@ -133,3 +133,39 @@ describe('poller edge flush', () => {
     expect(poller.sample()[0]).toBe(IN_LP);
   });
 });
+
+describe('stick hysteresis', () => {
+  it('keeps a direction held until the stick falls below the release threshold', () => {
+    // Rising: 0.4 is not enough to turn right on...
+    expect(padMask(pad([], [0.4, 0]))).toBe(0);
+    // ...but once right is on, 0.4 keeps it on and only 0.2 clears it.
+    expect(padMask(pad([], [0.4, 0]), IN_RIGHT)).toBe(IN_RIGHT);
+    expect(padMask(pad([], [0.2, 0]), IN_RIGHT)).toBe(0);
+  });
+
+  it('does not chatter a stick resting on the on-threshold', () => {
+    let m = 0;
+    // A stick wobbling either side of 0.5 used to flip the bit every sample.
+    for (const v of [0.55, 0.45, 0.52, 0.48, 0.51]) m = padMask(pad([], [0, v]), m);
+    expect(m).toBe(IN_DOWN);
+  });
+
+  it('applies hysteresis per axis direction only, never to buttons', () => {
+    expect(padMask(pad([], [-0.4, 0]), IN_RIGHT)).toBe(0);
+    expect(padMask(pad([], [0, 0]), IN_LP)).toBe(0);
+  });
+});
+
+describe('menu stick hysteresis', () => {
+  it('does not re-fire a rising edge when the stick wobbles on the threshold', async () => {
+    const { NAV, PadEdges } = await import('../src/input/padNav.js');
+    const e = new PadEdges();
+    expect(e.next([pad([], [0, 0.6])], 0)).toEqual([NAV.down]);
+    // Dipping back to 0.45 used to clear the bit and re-fire down on the way up: two cells per wobble.
+    expect(e.next([pad([], [0, 0.45])], 10)).toEqual([0]);
+    expect(e.next([pad([], [0, 0.6])], 20)).toEqual([0]);
+    // A real release past AXIS_OFF re-arms the edge.
+    expect(e.next([pad([], [0, 0.1])], 30)).toEqual([0]);
+    expect(e.next([pad([], [0, 0.6])], 40)).toEqual([NAV.down]);
+  });
+});
