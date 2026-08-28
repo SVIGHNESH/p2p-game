@@ -19,6 +19,16 @@ export type MusicTrack = (typeof MUSIC_TRACKS)[number];
 
 /** How far ahead of the audio clock notes are queued (seconds). Also the tail left behind by a track change. */
 export const LOOKAHEAD = 0.6;
+/**
+ * Crossfade length for a track change or a stop (seconds).
+ *
+ * Scheduling ahead means the outgoing track already has up to `LOOKAHEAD` of notes committed to the
+ * audio clock when the screen changes, and those notes cannot be unscheduled. Without a fade they
+ * kept sounding at full volume underneath the incoming track - two different tempos and keys for
+ * more than half a second on every menu -> fight transition. Each track therefore gets its own gain
+ * node: the outgoing one ramps to silence over this window while the incoming one ramps up.
+ */
+export const FADE_S = 0.35;
 /** How often the scheduler wakes to top up the queue (ms). Must be well under LOOKAHEAD. */
 export const TICK_MS = 50;
 
@@ -111,12 +121,15 @@ export function barSeconds(track: Track): number {
 
 /**
  * Looping music player. `play(id)` switches tracks, `play(null)` stops. Stopping only stops
- * *scheduling*: up to `LOOKAHEAD` seconds of already-queued notes still sound, which is the price
- * of scheduling ahead and is short enough to read as a natural tail.
+ * *scheduling*: up to `LOOKAHEAD` seconds of already-queued notes are still committed to the audio
+ * clock, so the outgoing track is faded to silence over `FADE_S` on its own gain node rather than
+ * left to play out under whatever comes next.
  */
 export class Music {
   private ctx: SfxContext | null = null;
   private master: GainNode | null = null;
+  /** Gain node the current track's notes are scheduled into; fades out when the track changes. */
+  private voice: GainNode | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private track: Track | null = null;
   /** Audio-clock time of the next bar still to be queued. */
@@ -162,12 +175,15 @@ export class Music {
       this.current = null;
       this.track = null;
       this.stopTimer();
+      if (this.ctx) this.fadeOutVoice(this.ctx);
       return;
     }
     this.current = id;
     const ctx = this.ensure();
     if (!ctx) { this.current = null; return; }
     if (ctx.state === 'suspended') void ctx.resume();
+    this.fadeOutVoice(ctx);
+    this.startVoice(ctx);
     this.track = TRACKS[id];
     this.bar = 0;
     this.nextBar = 0; // resynced to the audio clock on the first tick
@@ -180,6 +196,35 @@ export class Music {
   private stopTimer(): void {
     if (this.timer !== null) { clearInterval(this.timer); this.timer = null; }
   }
+
+  /** Fresh gain node for the incoming track, silent and ramping up over the crossfade. */
+  private startVoice(ctx: SfxContext): void {
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, ctx.currentTime);
+    g.gain.linearRampToValueAtTime(1, ctx.currentTime + FADE_S);
+    g.connect(this.master!);
+    this.voice = g;
+  }
+
+  /**
+   * Ramp the outgoing track to silence and let its already-committed notes play out under the fade.
+   * The node is disconnected once the last of those notes can no longer be sounding.
+   */
+  private fadeOutVoice(ctx: SfxContext): void {
+    const g = this.voice;
+    if (!g) return;
+    this.voice = null;
+    const t = ctx.currentTime;
+    g.gain.cancelScheduledValues?.(t);
+    g.gain.setValueAtTime(g.gain.value, t);
+    g.gain.linearRampToValueAtTime(0, t + FADE_S);
+    if (typeof setTimeout !== 'undefined') {
+      this.fades.push(setTimeout(() => g.disconnect(), (Math.max(FADE_S, LOOKAHEAD) + 0.1) * 1000));
+    }
+  }
+
+  /** Pending disconnects for faded-out voices, so destroy() does not leave them behind. */
+  private readonly fades: ReturnType<typeof setTimeout>[] = [];
 
   /** Queue every bar that starts within the lookahead window. Safe to call at any rate. */
   tick(): void {
@@ -194,7 +239,7 @@ export class Music {
     while (this.nextBar < ctx.currentTime + LOOKAHEAD) {
       const base = this.nextBar - ctx.currentTime;
       for (const n of notesForBar(track, this.bar)) {
-        tone(ctx, this.master!, n.type, n.freq, n.freq, n.beats * beat, n.gain, base + n.beat * beat);
+        tone(ctx, this.voice ?? this.master!, n.type, n.freq, n.freq, n.beats * beat, n.gain, base + n.beat * beat);
         this.scheduled++;
       }
       this.bar++;
@@ -204,6 +249,11 @@ export class Music {
 
   destroy(): void {
     this.stopTimer();
+    if (this.ctx) this.fadeOutVoice(this.ctx);
+    for (const t of this.fades) clearTimeout(t);
+    this.fades.length = 0;
+    this.voice?.disconnect();
+    this.voice = null;
     this.track = null;
     this.current = null;
   }

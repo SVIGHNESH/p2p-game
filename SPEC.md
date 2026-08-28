@@ -313,6 +313,8 @@ Screens:
    Unlike the fight SFX, the menu cues pick up a volume change immediately (`setUiVolumeStep`), so the Settings volume row previews itself as it is bumped.
    Background music (`apps/web/src/audio/music.ts`) is procedural too: a bass line and a lead arpeggio walked over a four-bar minor progression, one track for the menus and a faster one for any arena (fight, online fight, replay), switched from `App` by screen name via `trackForScreen`.
    Notes are queued `LOOKAHEAD` (0.6 s) ahead on the *audio* clock by a 50 ms timer, so a main-thread stall - a Pixi frame spike, a rollback burst - cannot make the music stutter or drift; the cost is that stopping a track leaves up to that much already-queued tail.
+   That tail cannot be unscheduled, so each track plays into its own gain node: a track change (or a stop) ramps the outgoing node to silence over `FADE_S` (0.35 s) while the incoming one ramps up from silence, and the outgoing node is disconnected once its last committed note has passed.
+   Without it the menu track kept sounding at full volume under the fight track for more than half a second on every transition, in a different key and tempo.
    `notesForBar` is pure (bar index -> notes), which is what makes the scheduler testable without WebAudio.
    Music has its own volume (`gamep2p.musicVolume.v1`, integer 0..10, default 4, gain = 0.6*(step/10)^2 so it sits under the SFX); 0 stops the player outright and the Settings row applies and re-arms the track immediately.
    Nothing here is a user gesture, so the AudioContext starts suspended: the scheduler queues nothing and simply retries `resume()` each tick until the browser lets it run, which is the first key or click.

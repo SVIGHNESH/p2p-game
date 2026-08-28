@@ -1,12 +1,40 @@
 import { describe, expect, it } from 'vitest';
-import { LOOKAHEAD, Music, TRACKS, barSeconds, midiToFreq, notesForBar, scaleNote, trackForScreen } from '../src/audio/music.js';
+import { FADE_S, LOOKAHEAD, Music, TRACKS, barSeconds, midiToFreq, notesForBar, scaleNote, trackForScreen } from '../src/audio/music.js';
 import type { SfxContext } from '../src/audio/synth.js';
 
-/** Fake context recording every scheduled oscillator start, with a clock the test advances. */
+/** One recorded WebAudio node: linear ramps identify a music voice, oscillator starts the notes. */
+interface FakeNode {
+  ramps: [number, number][];
+  dest: FakeNode | AudioNode | null;
+  disconnected: boolean;
+  gain: { value: number } & Record<string, unknown>;
+}
+
+/** Fake context recording every scheduled oscillator start and gain ramp, with a clock the test advances. */
 function spyCtx(state = 'running') {
   const starts: number[] = [];
-  const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} });
-  const node = () => ({ connect() {}, start(t: number) { starts.push(t); }, stop() {}, gain: param(), frequency: param(), type: '' }) as never;
+  const nodes: FakeNode[] = [];
+  const node = () => {
+    const n: FakeNode & Record<string, unknown> = {
+      ramps: [], dest: null, disconnected: false,
+      gain: { value: 0 } as never, frequency: {} as never, type: '',
+      connect(d: FakeNode) { n.dest = d; },
+      disconnect() { n.disconnected = true; },
+      start(t: number) { starts.push(t); },
+      stop() {},
+    };
+    const param = () => ({
+      value: 0,
+      setValueAtTime() {},
+      exponentialRampToValueAtTime() {},
+      linearRampToValueAtTime(v: number, t: number) { n.ramps.push([v, t]); },
+      cancelScheduledValues() {},
+    });
+    n.gain = param() as never;
+    n.frequency = param() as never;
+    nodes.push(n);
+    return n as never;
+  };
   const ctx: SfxContext = {
     currentTime: 0,
     state,
@@ -19,7 +47,9 @@ function spyCtx(state = 'running') {
     createBiquadFilter: node,
     createBuffer: (_c, len) => ({ getChannelData: () => new Float32Array(len) }) as never,
   };
-  return { ctx, starts };
+  /** Only the per-track voices use linear ramps; note envelopes are exponential. */
+  const voices = () => nodes.filter((n) => n.ramps.length > 0);
+  return { ctx, starts, nodes, voices };
 }
 
 describe('music theory helpers', () => {
@@ -134,6 +164,57 @@ describe('Music scheduler', () => {
     m.play('menu');
     expect(m.scheduled).toBe(after);
     m.destroy();
+  });
+});
+
+describe('Music crossfade', () => {
+  it('gives the track its own voice, ramping it up from silence over FADE_S', () => {
+    const { ctx, voices } = spyCtx();
+    const m = new Music(0.5, ctx);
+    m.play('menu');
+    expect(voices()).toHaveLength(1);
+    expect(voices()[0]!.ramps).toEqual([[1, FADE_S]]);
+    m.destroy();
+  });
+
+  it('fades the outgoing track to silence instead of letting its queued tail play at full volume', () => {
+    const { ctx, voices } = spyCtx();
+    const m = new Music(0.5, ctx);
+    m.play('menu');
+    const menu = voices()[0]!;
+    (ctx as { currentTime: number }).currentTime = 2;
+    m.play('fight');
+    expect(menu.ramps).toEqual([[1, FADE_S], [0, 2 + FADE_S]]);
+    const fight = voices().find((v) => v !== menu)!;
+    expect(fight.ramps).toEqual([[1, 2 + FADE_S]]);
+    m.destroy();
+  });
+
+  it('schedules the new track into the new voice, so the outgoing fade cannot touch it', () => {
+    const { ctx, nodes, voices } = spyCtx();
+    const m = new Music(0.5, ctx);
+    m.play('menu');
+    const menu = voices()[0]!;
+    const before = nodes.length;
+    m.play('fight');
+    const fight = voices().find((v) => v !== menu)!;
+    const queued = nodes.slice(before).filter((n) => n.dest === menu || n.dest === fight);
+    expect(queued.length).toBeGreaterThan(0);
+    expect(queued.every((n) => n.dest === fight)).toBe(true);
+    m.destroy();
+  });
+
+  it('fades out on stop and disconnects the voice when the player is destroyed', () => {
+    const { ctx, voices } = spyCtx();
+    const m = new Music(0.5, ctx);
+    m.play('menu');
+    const menu = voices()[0]!;
+    m.play(null);
+    expect(menu.ramps[menu.ramps.length - 1]).toEqual([0, FADE_S]);
+    m.play('fight');
+    const fight = voices().find((v) => v !== menu)!;
+    m.destroy();
+    expect(fight.ramps[fight.ramps.length - 1]![0]).toBe(0);
   });
 });
 
