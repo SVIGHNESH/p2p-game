@@ -47,6 +47,8 @@ describe('determinism', () => {
 });
 
 describe('overflow safety', () => {
+  // 5 seeds x 10k frames: comfortably over vitest's 5 s default when the machine is also
+  // running typecheck/lint in parallel, so give it a timeout that reflects the real work.
   it('positions and velocities stay within documented i32-safe ranges under fuzz', () => {
     const inputs = randomInputs(0xbeef, FRAMES);
     run(5, inputs, (s) => {
@@ -58,7 +60,7 @@ describe('overflow safety', () => {
         expect(s[b + L.P_HP]!).toBeGreaterThanOrEqual(0);
       }
     });
-  });
+  }, 30_000);
   it('fnv1a and xorshift are stable u32 values', () => {
     const s = createState(1);
     const h = fnv1a(s);

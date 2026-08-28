@@ -267,6 +267,30 @@ function startBuffered(s: Int32Array, p: 0 | 1): void {
   startMove(s, p, idx);
 }
 
+/**
+ * Record forward/back taps and complete double-taps into the dash buffer. Runs every frame in every
+ * state; the grounded-neutral block is what actually consumes the buffer (same frame, when actionable).
+ */
+function trackDashTaps(s: Int32Array, b: number, input: number, facing: number): void {
+  const pressedDirs = relDir(input & ~s[b + L.P_PREV_IN]!, facing);
+  let dir = 0;
+  if (pressedDirs & 1) dir = 1;
+  else if (pressedDirs & 2) dir = -1;
+  if (dir !== 0) {
+    if (s[b + L.P_TAP_DIR] === dir && s[b + L.P_TAP_T]! > 0) {
+      s[b + L.P_DASH_BUF] = dir; s[b + L.P_DASH_BUF_T] = C.INPUT_BUFFER; s[b + L.P_TAP_T] = 0;
+      return;
+    }
+    s[b + L.P_TAP_DIR] = dir; s[b + L.P_TAP_T] = C.TAP_WINDOW;
+  }
+  if (s[b + L.P_DASH_BUF_T]! > 0) s[b + L.P_DASH_BUF_T] = s[b + L.P_DASH_BUF_T]! - 1;
+  else s[b + L.P_DASH_BUF] = 0;
+}
+
+function clearDashBuf(s: Int32Array, b: number): void {
+  s[b + L.P_DASH_BUF] = 0; s[b + L.P_DASH_BUF_T] = 0;
+}
+
 function setIdle(s: Int32Array, b: number): void {
   s[b + L.P_STATE] = PState.Idle;
   s[b + L.P_STATE_T] = 0;
@@ -289,6 +313,10 @@ function updatePlayer(s: Int32Array, p: 0 | 1, input: number, chars: Chars, ev: 
 
   // Tap timer for dashes
   if (s[b + L.P_TAP_T]! > 0) s[b + L.P_TAP_T] = s[b + L.P_TAP_T]! - 1;
+
+  // Double-tap detection runs in every state, so a dash tapped during recovery, blockstun or a jump
+  // is remembered and consumed on the first actionable frame instead of being thrown away.
+  trackDashTaps(s, b, input, facing);
 
   // Throw-tech leniency: a fresh punch press stays valid for a few frames, so a punch thrown out
   // just before being grabbed still techs even though the button is held by the time Thrown starts.
@@ -452,7 +480,6 @@ function updatePlayer(s: Int32Array, p: 0 | 1, input: number, chars: Chars, ev: 
 
   // ---- Grounded neutral: Idle / Walk / Crouch ----
   const prev = s[b + L.P_PREV_IN]!;
-  const pressedDirs = relDir(input & ~prev, facing);
 
   // Throw: LP+RP with at least one fresh press, grounded, not crouching.
   {
@@ -468,13 +495,17 @@ function updatePlayer(s: Int32Array, p: 0 | 1, input: number, chars: Chars, ev: 
   const idx = findMove(s, p, input, ch, false, null);
   if (idx >= 0) { startMove(s, p, idx); return; }
 
-  // Double-tap dash
-  if (pressedDirs & 1) {
-    if (s[b + L.P_TAP_DIR] === 1 && s[b + L.P_TAP_T]! > 0) { s[b + L.P_STATE] = PState.Dash; s[b + L.P_STATE_T] = 0; s[b + L.P_TAP_T] = 0; s[b + L.P_CROUCH] = 0; ev('dash', p, 1, x, y); return; }
-    s[b + L.P_TAP_DIR] = 1; s[b + L.P_TAP_T] = 10;
-  } else if (pressedDirs & 2) {
-    if (s[b + L.P_TAP_DIR] === -1 && s[b + L.P_TAP_T]! > 0) { s[b + L.P_STATE] = PState.Backdash; s[b + L.P_STATE_T] = 0; s[b + L.P_TAP_T] = 0; s[b + L.P_CROUCH] = 0; ev('dash', p, -1, x, y); return; }
-    s[b + L.P_TAP_DIR] = -1; s[b + L.P_TAP_T] = 10;
+  // Double-tap dash: trackDashTaps has already detected the second tap (this frame or a few frames
+  // ago, while the player was still in recovery), so here we only consume it.
+  {
+    const dashDir = s[b + L.P_DASH_BUF]!;
+    if (dashDir !== 0 && s[b + L.P_DASH_BUF_T]! > 0) {
+      s[b + L.P_STATE] = dashDir === 1 ? PState.Dash : PState.Backdash;
+      s[b + L.P_STATE_T] = 0; s[b + L.P_CROUCH] = 0;
+      clearDashBuf(s, b);
+      ev('dash', p, dashDir, x, y);
+      return;
+    }
   }
 
   if (up) {

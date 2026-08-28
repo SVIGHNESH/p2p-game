@@ -29,6 +29,8 @@ export const CANCEL_LOCKOUT = 0;
 export const INPUT_BUFFER = 4;
 /** A fresh LP/RP press counts as a throw tech for this many frames after it happened. */
 export const TECH_BUFFER = 4;
+/** Frames allowed between the two taps of a double-tap dash. */
+export const TAP_WINDOW = 10;
 /** Frames of direction history a motion input (e.g. down, downforward, forward) may span. */
 export const MOTION_WINDOW = 24;
 

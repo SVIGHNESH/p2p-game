@@ -239,3 +239,52 @@ describe('cancel buffer', () => {
     expect(s[L.P1_BASE + L.P_MOVE]).toBe(idx('jab'));
   });
 });
+
+describe('double-tap dash buffer', () => {
+  /** Total frames of a whiffed kael roundhouse, from the press to the first actionable frame. */
+  function roundhouseFrames(): number {
+    const { s, tick } = fightReady();
+    tick(I.IN_RK, 0);
+    let n = 1;
+    while (s[L.P1_BASE + L.P_STATE] === PState.Attack) { tick(0, 0); n++; }
+    return n;
+  }
+  const rk = roundhouseFrames();
+
+  /** Run a roundhouse, double-tap `dir` starting `lead` frames before it ends, report the state reached. */
+  function tapDuringRecovery(dir: number, lead: number): number {
+    const { s, tick } = fightReady();
+    tick(I.IN_RK, 0);
+    tick(0, 0, rk - lead);
+    tick(dir, 0);
+    tick(0, 0);
+    tick(dir, 0);
+    let reached = PState.Idle;
+    for (let i = 0; i < lead + 4; i++) {
+      tick(0, 0);
+      const st = s[L.P1_BASE + L.P_STATE]!;
+      if (st === PState.Dash || st === PState.Backdash) { reached = st; break; }
+    }
+    return reached;
+  }
+
+  it('a dash double-tapped during attack recovery fires on the first actionable frame', () => {
+    expect(tapDuringRecovery(I.IN_RIGHT, 6)).toBe(PState.Dash);
+  });
+
+  it('the same works for a backdash', () => {
+    expect(tapDuringRecovery(I.IN_LEFT, 6)).toBe(PState.Backdash);
+  });
+
+  it('a double-tap too early in the recovery expires instead of dashing late', () => {
+    expect(tapDuringRecovery(I.IN_RIGHT, rk - 4)).toBe(PState.Idle);
+  });
+
+  it('a double-tap in neutral still dashes immediately', () => {
+    const { s, tick } = fightReady();
+    tick(I.IN_RIGHT, 0);
+    tick(0, 0);
+    tick(I.IN_RIGHT, 0);
+    expect(s[L.P1_BASE + L.P_STATE]).toBe(PState.Dash);
+  });
+});
