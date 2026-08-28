@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createState, fp, IN_DOWN, IN_LEFT, IN_LK, IN_LP, IN_RIGHT, IN_RK, IN_RP, MAX_HP, P1_BASE, P2_BASE, parseCharacter, P_HP, P_MOVE, PR_ACTIVE, PR_OWNER, PR_VX, PR_X, PROJ_BASE, P_STATE, P_STATE_T, P_X, P_Y, S_PHASE, step, type Character } from '@gamep2p/sim';
 import kaelJson from '@gamep2p/sim/characters/kael.json';
 import brakJson from '@gamep2p/sim/characters/brak.json';
-import { AIR_ATTACK_RANGE, ANTI_AIR_RANGE, APPROACH_RANGE, ATTACK_RANGE, CPU_TUNING, Cpu, dirMask, PROJ_BLOCK_RANGE, THROW_RANGE } from '../src/worker/cpu.js';
+import { AIR_ATTACK_RANGE, incomingLevel, ANTI_AIR_RANGE, APPROACH_RANGE, ATTACK_RANGE, CPU_TUNING, Cpu, dirMask, PROJ_BLOCK_RANGE, THROW_RANGE } from '../src/worker/cpu.js';
 
 const KAEL: Character = parseCharacter(kaelJson);
 const BRAK: Character = parseCharacter(brakJson);
@@ -283,5 +283,49 @@ describe('Cpu difficulty', () => {
     // No character, so no anti-air is available either: the guard on the throw is what has to hold.
     const masks = run(new Cpu(13, 'hard'), s, 400);
     expect(masks.every((m) => (m & (IN_LP | IN_RP)) !== (IN_LP | IN_RP))).toBe(true);
+  });
+
+  it('blocks at the height the incoming move demands', () => {
+    const low = KAEL.moves.findIndex((m) => m.name === 'sweep');
+    const high = KAEL.moves.findIndex((m) => m.name === 'straight');
+    const blockMasks = (moveIdx: number, foeChar?: Character) => {
+      const s = fight(560, 560 + ATTACK_RANGE - 10);
+      s[P1_BASE + P_STATE] = ATTACK;
+      s[P1_BASE + P_MOVE] = moveIdx;
+      // State time is frozen inside the 24 frame window, so every decision sees a live threat.
+      return run(new Cpu(4, 'normal', KAEL, foeChar), s, 120).filter((m) => m & IN_RIGHT);
+    };
+    expect(incomingLevel(fight(0, 0), P1_BASE, KAEL)).toBe(null);
+    // A low is only ever blocked crouching, a high only ever standing.
+    const lows = blockMasks(low, KAEL);
+    expect(lows.length).toBeGreaterThan(0);
+    expect(lows.every((m) => m & IN_DOWN)).toBe(true);
+    const highs = blockMasks(high, KAEL);
+    expect(highs.length).toBeGreaterThan(0);
+    expect(highs.every((m) => (m & IN_DOWN) === 0)).toBe(true);
+    // Without the opponent's character the CPU falls back to guessing, so it does both.
+    const guessed = blockMasks(low);
+    expect(guessed.some((m) => m & IN_DOWN)).toBe(true);
+    expect(guessed.some((m) => (m & IN_DOWN) === 0)).toBe(true);
+  });
+
+  it('blocks a real sweep in the sim, which a guessing CPU sometimes eats', () => {
+    // P1 throws exactly one sweep (down+RK, a low) at close range; the only defence is a crouch
+    // block, so this proves the mask the CPU emits actually registers as a block in the sim.
+    const unhurt = (seed: number, foeChar?: Character) => {
+      const s = createState(1);
+      s[S_PHASE] = FIGHT;
+      s[P1_BASE + P_X] = fp(640);
+      s[P2_BASE + P_X] = fp(700);
+      const cpu = new Cpu(seed, 'normal', KAEL, foeChar);
+      for (let i = 0; i < 40; i++) {
+        const p1 = i < 10 ? 0 : i < 12 ? IN_DOWN | IN_RK : IN_DOWN;
+        step(s, [p1, cpu.step(s, 1)], [KAEL, KAEL]);
+      }
+      return s[P2_BASE + P_HP]! === MAX_HP;
+    };
+    const seeds = Array.from({ length: 40 }, (_, i) => i + 1);
+    expect(seeds.every((n) => unhurt(n, KAEL))).toBe(true);
+    expect(seeds.some((n) => !unhurt(n))).toBe(true);
   });
 });

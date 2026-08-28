@@ -28,7 +28,9 @@ import {
   PState,
   S_PHASE,
   xorshift32,
+  P_MOVE,
   type Character,
+  type HitLevel,
   type Move,
 } from '@gamep2p/sim';
 
@@ -160,6 +162,21 @@ export function projectileIncoming(s: Int32Array, base: number, me: 0 | 1): bool
   return false;
 }
 
+/**
+ * The hit level of the attack the opponent is currently committed to, or null when it is not
+ * attacking or its character is unknown.
+ *
+ * The sim stores the move index the attack started with in `P_MOVE`, so the level is readable from
+ * the snapshot alone - which is what lets the CPU crouch-block exactly the lows and stand
+ * everything else instead of guessing.
+ */
+export function incomingLevel(s: Int32Array, foe: number, foeChar?: Character): HitLevel | null {
+  if (!foeChar || s[foe + P_STATE] !== PState.Attack) return null;
+  const mi = s[foe + P_MOVE]!;
+  if (mi < 0) return null;
+  return foeChar.moves[mi]?.level ?? null;
+}
+
 /** True while the human is in the startup/active part of an attack, i.e. worth blocking. */
 function threatening(s: Int32Array, base: number): boolean {
   const st = s[base + P_STATE]!;
@@ -203,13 +220,19 @@ export class Cpu {
   private readonly antiAir: CpuSpecial | null = null;
   /** Air normals, pressed during the CPU's own jump-ins; empty when it was given no character. */
   private readonly airMoves: number[] = [];
+  /**
+   * The opponent's parsed character, used only to read the hit level of the move it is currently
+   * performing. Without it the CPU guesses its block height, exactly as it always did.
+   */
+  private readonly foeChar: Character | undefined;
 
   /**
    * `char` is the CPU-controlled fighter's parsed character. Without it the CPU still plays, it
    * just never reaches for a special or a super - which is exactly how it behaved before, and all
    * the training dummy needs.
    */
-  constructor(seed = 0x9e3779b9, difficulty: CpuDifficulty = 'normal', char?: Character) {
+  constructor(seed = 0x9e3779b9, difficulty: CpuDifficulty = 'normal', char?: Character, foeChar?: Character) {
+    this.foeChar = foeChar;
     this.rng = seed | 0;
     this.t = CPU_TUNING[difficulty];
     let aaNormal: CpuSpecial | null = null;
@@ -262,7 +285,11 @@ export class Cpu {
       // anyway, so finishing it would only press a button out of nowhere.
       this.hold = 0;
       this.queue.length = 0;
-      return threatening(s, foe) || projectileIncoming(s, base, me) ? this.away(s, base, foe) : 0;
+      if (!threatening(s, foe) && !projectileIncoming(s, base, me)) return 0;
+      const away = this.away(s, base, foe);
+      // Same height rule as the actionable block: a low started while the CPU is still in blockstun
+      // has to be met crouching or it lands.
+      return incomingLevel(s, foe, this.foeChar) === 'low' ? away | IN_DOWN : away;
     }
     // A committed motion outranks a new decision: the special only comes out if the whole
     // quarter-circle reaches the sim inside its 24 frame window.
@@ -339,6 +366,10 @@ export class Cpu {
     // Defence first: an incoming attack in range is blocked, sometimes crouch-blocked.
     if (threatening(s, foe) && dist < ATTACK_RANGE + 40 && (this.t.block >= 100 || this.roll() < this.t.block)) {
       this.hold = 6;
+      // Block at the height the incoming move actually demands: lows are only blocked crouching,
+      // mids only standing. Guess (the old behaviour) when the opponent's character is unknown.
+      const lvl = incomingLevel(s, foe, this.foeChar);
+      if (lvl !== null) return lvl === 'low' ? away | IN_DOWN : away;
       return this.roll() < 35 ? away | IN_DOWN : away;
     }
 
