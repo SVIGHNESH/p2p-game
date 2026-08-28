@@ -197,3 +197,45 @@ describe('throw tech leniency', () => {
     expect(s[L.P2_BASE + L.P_HP]).toBe(MAX_HP - KAEL.throwDamage);
   });
 });
+
+describe('cancel buffer', () => {
+  /** Start kael's jab on P1 and pretend it connected, so the cancel window is open. */
+  function jabConnected() {
+    const { s, tick } = fightReady();
+    tick(I.IN_LP, 0);
+    expect(s[L.P1_BASE + L.P_MOVE]).toBe(idx('jab'));
+    s[L.P1_BASE + L.P_HIT_DONE] = 1;
+    return { s, tick };
+  }
+
+  const jab = KAEL.moves[idx('jab')]!;
+  const jabTotal = jab.startup + jab.active + jab.recovery;
+
+  it('a cancel pressed before the window opens still cancels once it does', () => {
+    const { s, tick } = jabConnected();
+    // Jab is at t=1. Press RP now - the window only opens at cancelWindow[0].
+    expect(jab.cancelWindow![0]).toBeGreaterThan(1);
+    tick(I.IN_RP, 0, jab.cancelWindow![0]);
+    expect(s[L.P1_BASE + L.P_MOVE]).toBe(idx('straight'));
+    expect(s[L.P1_BASE + L.P_STATE_T]).toBeLessThan(3);
+  });
+
+  it('a press older than the buffer window is not resurrected as a cancel', () => {
+    const { s, tick } = fightReady();
+    tick(I.IN_RP, 0); // whiffs at range; straight, not jab
+    tick(0, 0, 40); // long past the buffer, back to neutral
+    expect(s[L.P1_BASE + L.P_STATE]).not.toBe(PState.Attack);
+    tick(I.IN_LP, 0);
+    s[L.P1_BASE + L.P_HIT_DONE] = 1;
+    tick(I.IN_LP, 0, jabTotal);
+    expect(s[L.P1_BASE + L.P_STATE]).not.toBe(PState.Attack);
+  });
+
+  it('a buffered move the jab cannot cancel into waits for recovery instead', () => {
+    const { s, tick } = jabConnected();
+    // roundhouse (RK) is not in jab.cancelInto, so it must not fire inside the window.
+    expect(jab.cancelInto).not.toContain('roundhouse');
+    tick(I.IN_RK, 0, 2);
+    expect(s[L.P1_BASE + L.P_MOVE]).toBe(idx('jab'));
+  });
+});

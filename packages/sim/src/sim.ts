@@ -419,6 +419,12 @@ function updatePlayer(s: Int32Array, p: 0 | 1, input: number, chars: Chars, ev: 
       if (m.cancelWindow && s[b + L.P_HIT_DONE] && t >= m.cancelWindow[0] && t <= m.cancelWindow[1]) {
         const idx = findMove(s, p, input, ch, false, m);
         if (idx >= 0) { startMove(s, p, idx); return; }
+        // A cancel pressed a few frames before the window opened is still held by now, so findMove
+        // (which needs a fresh press) misses it. Honour the buffer instead of making it whiff late.
+        const buf = s[b + L.P_BUF_MOVE]!;
+        if (bufferReady(s, b) && buf >= 0 && m.cancelInto.includes(ch.moves[buf]!.name)) {
+          startMove(s, p, buf); return;
+        }
       }
       if (t >= total) {
         if (!s[b + L.P_HIT_DONE]) ev('whiff', p, mi, x, y);
