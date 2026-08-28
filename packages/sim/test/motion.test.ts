@@ -75,6 +75,31 @@ describe('motion inputs', () => {
     expect(s[L.P1_BASE + L.P_MOVE]).toBe(idx('tornado_kick'));
   });
 
+  it('a motion half-entered before a crossup still completes with the same physical directions', () => {
+    const { s, tick } = fightReady(200);
+    // Physically down, then down+right, while P1 faces right.
+    tick(D, 0, 2); tick(DF, 0, 2);
+    s[L.P2_BASE + L.P_X] = fp(400);
+    tick(0, 0);
+    expect(s[L.P1_BASE + L.P_FACING]).toBe(-1);
+    // Finishing the same physical quarter-circle with RIGHT reads as d, db, b on the new side.
+    tick(I.IN_RIGHT, 0);
+    tick(I.IN_RIGHT | I.IN_LK, 0);
+    expect(s[L.P1_BASE + L.P_MOVE]).toBe(idx('tornado_kick'));
+  });
+
+  it('a crossup turns a stored quarter-circle-forward into the quarter-circle-back move', () => {
+    const { s, tick } = fightReady(200);
+    // A full QCF (physically down, down-right, right) while facing right.
+    tick(D, 0, 2); tick(DF, 0, 2); tick(F, 0, 2);
+    s[L.P2_BASE + L.P_X] = fp(400);
+    tick(0, 0);
+    expect(s[L.P1_BASE + L.P_FACING]).toBe(-1);
+    // Those same physical directions are now away from the opponent, so LK is the QCB special.
+    tick(I.IN_LK, 0);
+    expect(s[L.P1_BASE + L.P_MOVE]).toBe(idx('tornado_kick'));
+  });
+
   it("Brak's QCF + RP spawns a projectile that travels and hits", () => {
     const s = createState(1);
     const events: SimEvent[] = [];

@@ -127,6 +127,29 @@ function clearDirHistory(s: Int32Array, b: number): void {
   s[b + L.P_DIR_HIST0] = 0; s[b + L.P_DIR_HIST1] = 0; s[b + L.P_DIR_HIST2] = 0;
 }
 
+/** Swap the forward and back bits of every nibble in one packed history word. */
+function mirrorWord(w: number): number {
+  const fwd = w & 0x11111111;
+  const back = w & 0x22222222;
+  return (((w & ~0x33333333) | (fwd << 1) | (back >>> 1)) | 0);
+}
+
+/**
+ * Mirror the whole direction history when the player changes which way they face.
+ *
+ * The history stores directions *relative* to facing, resolved at the frame each one was recorded.
+ * A crossup (or a throw, which spins the victim round) therefore invalidates everything already in
+ * the buffer: the fwd,fwd of a dash becomes a backdash, and a quarter-circle-forward begun before
+ * the flip either fails outright or - worse - reads as the quarter-circle-back move. Mirroring the
+ * stored nibbles keeps every entry relative to the side the player is now on, which is what the
+ * player sees and what the motion they are halfway through means.
+ */
+function mirrorDirHistory(s: Int32Array, b: number): void {
+  s[b + L.P_DIR_HIST0] = mirrorWord(s[b + L.P_DIR_HIST0]!);
+  s[b + L.P_DIR_HIST1] = mirrorWord(s[b + L.P_DIR_HIST1]!);
+  s[b + L.P_DIR_HIST2] = mirrorWord(s[b + L.P_DIR_HIST2]!);
+}
+
 /** Relative direction recorded `age` frames ago (0 = this frame). */
 function dirAt(s: Int32Array, b: number, age: number): number {
   const word = s[b + L.P_DIR_HIST0 + (age >>> 3)]!;
@@ -597,7 +620,10 @@ function updateFacing(s: Int32Array): void {
     if (s[b + L.P_Y]! > 0) continue; // airborne: never flip
     if (!isActionableGround(st) && st !== PState.Getup) continue;
     const dx = s[ob + L.P_X]! - s[b + L.P_X]!;
-    if (dx !== 0) s[b + L.P_FACING] = isign(dx);
+    if (dx === 0) continue;
+    const next = isign(dx);
+    if (next !== s[b + L.P_FACING]!) mirrorDirHistory(s, b);
+    s[b + L.P_FACING] = next;
   }
 }
 
@@ -744,7 +770,9 @@ function resolveThrows(s: Int32Array, chars: Chars, ev: (t: SimEventType, p: num
     // Grab
     s[d + L.P_STATE] = PState.Thrown; s[d + L.P_STATE_T] = 0; s[d + L.P_MOVE] = -1; s[d + L.P_VX] = 0; s[d + L.P_CROUCH] = 0;
     s[d + L.P_THROW_T] = C.THROW_TECH_WINDOW;
-    s[d + L.P_FACING] = -s[a + L.P_FACING]!;
+    const thrownFacing = -s[a + L.P_FACING]!;
+    if (thrownFacing !== s[d + L.P_FACING]!) mirrorDirHistory(s, d);
+    s[d + L.P_FACING] = thrownFacing;
     ev('throw', atk, 0, s[d + L.P_X]!, s[d + L.P_Y]! + fp(80));
     // Both players can't throw each other simultaneously: first index wins.
     return;
