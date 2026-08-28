@@ -567,3 +567,30 @@ test('fullscreen is a settings row that stores the state reached and mirrors the
   if (on === '1') await expect(row).toHaveAttribute('data-fullscreen', '0');
   await expect.poll(agrees).toBe(true);
 });
+
+test('fighters are repainted once per displayed frame, not once per sim frame', async ({ page }) => {
+  await openTitle(page);
+  await startLocal(page, MENU.local);
+  await expectFightStarted(page);
+  // Let the first draws and the shader compile settle before sampling.
+  await page.waitForTimeout(1500);
+  // Counted over one window so the three rates are directly comparable.
+  const m = await page.evaluate(() => new Promise<{ paints: number; sim: number; raf: number }>((res) => {
+    const canvas = document.querySelector('canvas') as HTMLCanvasElement;
+    const arena = document.querySelector('[data-testid="arena"]') as HTMLElement;
+    const p0 = Number(canvas.dataset['paints']);
+    const s0 = Number(arena.dataset['frame']);
+    const t0 = performance.now();
+    let raf = 0;
+    const f = () => {
+      raf++;
+      if (performance.now() - t0 < 1500) requestAnimationFrame(f);
+      else res({ paints: Number(canvas.dataset['paints']) - p0, sim: Number(arena.dataset['frame']) - s0, raf });
+    };
+    requestAnimationFrame(f);
+  }));
+  // The sim advanced (so `render()` ran) and the repaints still track the display rate. Painting
+  // on the sim path as well would put this at roughly `sim + raf`.
+  expect(m.sim).toBeGreaterThan(10);
+  expect(m.paints).toBeLessThanOrEqual(Math.round(m.raf * 1.5) + 5);
+});

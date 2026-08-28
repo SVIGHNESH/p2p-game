@@ -233,10 +233,12 @@ export class Arena {
     if (!this.seenFrame) { this.prevPos = [{ ...this.curPos[0] }, { ...this.curPos[1] }]; this.prevPose = this.curPose; this.prevCam = this.camX; this.prevZoom = this.camZoom; this.prevProj = this.curProj; }
     this.seenFrame = true;
     // Keep any overshoot from the interval just finished so jittered `frame` messages do not
-    // freeze or jump the interpolation (see pacer.ts).
+    // freeze or jump the interpolation (see pacer.ts). The interval is *not* painted here: the
+    // Pixi ticker presents every frame it draws, and it re-runs `interpolate` from this same
+    // accumulator before the next present, so painting from the sim message would only build a
+    // figure that is overwritten before anyone sees it - one wasted repaint of both fighters per
+    // sim frame, i.e. 60 a second on top of the display-rate ones that are actually shown.
     this.simElapsed = carryOver(this.simElapsed);
-    // Draw from where the previous interval actually left off; the ticker walks on to the new snapshot.
-    this.interpolate(alphaFor(this.simElapsed));
     this.punch = s[S_HITSTOP]! > 0 ? 1.004 : 1;
     // Phase transitions drive the intro banner; the sim's round_start fires at pre-round start.
     const phase = s[S_PHASE]!;
@@ -377,6 +379,9 @@ export class Arena {
    * previous sim frame to the current one. Purely cosmetic; drawn geometry is not re-generated.
    */
   private interpolate(a: number): void {
+    // Test hook: how many times the fighters were actually painted (see the render-cost e2e).
+    this.paints++;
+    if (this.app.canvas) (this.app.canvas as HTMLCanvasElement).dataset['paints'] = String(this.paints);
     for (let p = 0 as 0 | 1; p < 2; p = (p + 1) as 0 | 1) {
       const prev = this.prevPos[p]!;
       const cur = this.curPos[p]!;
@@ -413,6 +418,9 @@ export class Arena {
     this.world.pivot.set(camX, FLOOR);
     this.world.position.set(VIEW_W / 2 + this.shakeX, FLOOR + this.shakeY);
   }
+
+  /** Count of display-rate fighter repaints; mirrored onto the canvas as `data-paints`. */
+  private paints = 0;
 
   private bannerT = 0;
   private showBanner(text: string, frames: number): void {
