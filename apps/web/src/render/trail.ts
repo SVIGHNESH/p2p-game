@@ -32,6 +32,12 @@ export interface TrailSample {
   /** Drawn horizontal scale at emit time (see turn.ts), so a ghost mirrors the way the body did. */
   scaleX: number;
   pose: Pose;
+  /**
+   * Fill colour at emit time. The body's colour changes on hit (white flash), and a ghost is a
+   * record of a past frame - re-reading the live colour would repaint the whole trail white the
+   * instant a dash is counter-hit.
+   */
+  color: number;
   /** Remaining life in ms; starts at TRAIL_MS and counts down. */
   life: number;
 }

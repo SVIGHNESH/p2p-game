@@ -6,7 +6,7 @@ import {
 } from '../src/render/trail.js';
 
 const pose = {} as TrailSample['pose'];
-const sample = (x: number) => ({ x, y: 0, scaleX: 1, pose });
+const sample = (x: number, color = 0x4fb0ff) => ({ x, y: 0, scaleX: 1, pose, color });
 
 describe('trailWorthy', () => {
   it('ignores a slow step and accepts a fast one', () => {
@@ -59,5 +59,17 @@ describe('trailAlpha', () => {
     expect(trailAlpha(0)).toBe(0);
     expect(trailAlpha(-5)).toBe(0);
     expect(trailAlpha(TRAIL_MS * 2)).toBeCloseTo(TRAIL_ALPHA);
+  });
+});
+
+describe('trailPush colour', () => {
+  it('keeps the colour each sample was emitted with', () => {
+    // A dash emits a blue ghost; the fighter is then hit and turns white. The older ghost must
+    // still be blue - the trail is a record of past frames, not a re-render of the current one.
+    const blue = trailPush([], sample(0, 0x4fb0ff));
+    const aged: TrailSample[] = blue.map((v) => ({ ...v, life: v.life - TRAIL_GAP_MS }));
+    const both = trailPush(aged, sample(10, 0xffffff));
+    expect(both.map((v) => v.color)).toEqual([0x4fb0ff, 0xffffff]);
+    expect(trailStep(both, 10).map((v) => v.color)).toEqual([0x4fb0ff, 0xffffff]);
   });
 });

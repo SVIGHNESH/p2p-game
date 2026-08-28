@@ -241,6 +241,11 @@ export class Arena {
       this.lastFrame = s[0]!;
       return;
     }
+    // The accumulator just walked the *previous* segment, so it is reconciled against that
+    // segment's length before the new one replaces it (see pacer.ts). Entering or leaving KO
+    // slow-motion changes the span by a whole sim frame, which would otherwise be read as a
+    // 16.67 ms pacing error and throw the carry away on both transition frames.
+    const prevSpan = this.span;
     this.span = spanMs(slow);
     // Camera pans to the midpoint of the fighters and pushes in when they close the gap.
     // The zoom eases slower than the pan so trading pokes does not pump the view.
@@ -281,7 +286,7 @@ export class Arena {
     // accumulator before the next present, so painting from the sim message would only build a
     // figure that is overwritten before anyone sees it - one wasted repaint of both fighters per
     // sim frame, i.e. 60 a second on top of the display-rate ones that are actually shown.
-    this.simElapsed = carryOver(this.simElapsed, this.span);
+    this.simElapsed = carryOver(this.simElapsed, prevSpan);
     this.hitstop = s[S_HITSTOP]! > 0;
     // Phase transitions drive the intro banner; the sim's round_start fires at pre-round start.
     const phase = s[S_PHASE]!;
@@ -302,6 +307,9 @@ export class Arena {
     const facing = s[b + P_FACING]!;
     const st = s[b + P_STATE]!;
     const base = p === 0 ? P1 : P2;
+    // Colour the fighter was drawn in on the frame the afterimage below is a ghost of; the
+    // current style has not been written yet.
+    const prevColor = this.style[p]?.color ?? (p === 0 ? P1 : P2);
     const inp = poseInputFromState(s, p, ch);
     const inHit = inp.hitstun;
     const inBlock = inp.blockstun || st === St.Blockstun;
@@ -323,7 +331,7 @@ export class Arena {
     const pv = this.prevPos[p]!;
     const pp = this.prevPose[p];
     if (this.seenFrame && pp && !reducedMotion() && trailWorthy(x - pv.x, y - pv.y, SNAP_DIST)) {
-      this.trail[p] = trailPush(this.trail[p], { x: pv.x, y: pv.y, scaleX: drawnTurn(this.turn[p]!, dir), pose: pp });
+      this.trail[p] = trailPush(this.trail[p], { x: pv.x, y: pv.y, scaleX: drawnTurn(this.turn[p]!, dir), pose: pp, color: prevColor });
     }
 
     // Boxes live in the fighter's own space so they ride the same interpolated position.
@@ -351,10 +359,13 @@ export class Arena {
     this.trailEmpty[p] = samples.length === 0;
     g.clear();
     if (!samples.length) return;
-    const { build, color } = this.style[p]!;
+    const { build } = this.style[p]!;
     for (const s of samples) {
       const a = trailAlpha(s.life);
       if (a <= 0) continue;
+      // Each ghost keeps the colour the body had when it was emitted, so taking a hit mid-dash
+      // does not retroactively flash the whole trail white.
+      const color = s.color;
       const px = (v: number) => s.x + v * s.scaleX;
       const pose = s.pose;
       const shoulder = { x: pose.neck.x + pose.lean, y: pose.neck.y + 4 };

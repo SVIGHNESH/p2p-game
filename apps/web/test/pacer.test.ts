@@ -51,3 +51,14 @@ describe('carryOver', () => {
     expect(alphaFor(SIM_MS * 5)).toBe(1 + ALPHA_SLACK);
   });
 });
+
+describe('carryOver across a span change', () => {
+  it('reconciles against the span of the interval that just elapsed, not the next one', () => {
+    // Entering KO slow-motion the next segment becomes two sim frames long, but the accumulator
+    // just walked a one-frame segment. Measuring it against the new span reads the 16.67 ms
+    // difference as a pacing error and discards a real 2 ms overshoot.
+    const elapsed = SIM_MS + 2;
+    expect(carryOver(elapsed, SIM_MS)).toBeCloseTo(2, 6);
+    expect(carryOver(elapsed, SIM_MS * 2)).toBe(0);
+  });
+});
