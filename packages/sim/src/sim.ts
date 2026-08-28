@@ -232,7 +232,7 @@ function startMove(s: Int32Array, p: 0 | 1, idx: number): void {
 function bufferPress(s: Int32Array, p: 0 | 1, input: number, ch: Character): void {
   const b = L.pbase(p);
   const st = s[b + L.P_STATE]!;
-  if (st === PState.Attack || st === PState.Blockstun || st === PState.Getup || st === PState.Dash || st === PState.Backdash) {
+  if (st === PState.Attack || st === PState.Blockstun || st === PState.Getup || st === PState.Dash || st === PState.Backdash || st === PState.Jump) {
     const idx = findMove(s, p, input, ch, false, null);
     if (idx >= 0) { s[b + L.P_BUF_MOVE] = idx; s[b + L.P_BUF_T] = C.INPUT_BUFFER; }
   }
@@ -373,6 +373,8 @@ function updatePlayer(s: Int32Array, p: 0 | 1, input: number, chars: Chars, ev: 
       if (airborne) {
         // Air moves: end on landing (physics) or naturally.
         if (t >= total) { s[b + L.P_STATE] = PState.Jump; s[b + L.P_STATE_T] = 0; s[b + L.P_MOVE] = -1; }
+        // A ground button pressed on the way down fires on the first grounded frame.
+        bufferPress(s, p, input, ch);
         return;
       }
       // Advance during startup
@@ -398,7 +400,9 @@ function updatePlayer(s: Int32Array, p: 0 | 1, input: number, chars: Chars, ev: 
         break; // fall through to ground handling this frame
       }
       const idx = findMove(s, p, input, ch, true, null);
-      if (idx >= 0) startMove(s, p, idx);
+      if (idx >= 0) { startMove(s, p, idx); return; }
+      // No air move for this press: hold it for landing instead of dropping it.
+      bufferPress(s, p, input, ch);
       return;
     }
     default:
