@@ -313,6 +313,10 @@ Rendering: 1280x720 logical, scaled to fit, 60 fps.
 The sim advances at a fixed 60 Hz in the Worker while the display ticks at the monitor's rate, so the renderer interpolates between the last two snapshots (`src/render/interp.ts`): each ticker frame places the fighters, their boxes, the projectiles and the parallax camera `elapsed / 16.67 ms` of the way from the previous sim frame to the current one.
 Two snapshots more than `SNAP_DIST` (90 px) apart are a teleport (round reset, throw warp) and snap instead of smearing.
 
+Poses are blended the same way: `poseFor` runs once per sim frame and the ticker draws the figure from `mixPose(prevPose, curPose, alpha)`, so the limbs glide at display rate instead of stepping at 60 Hz (a limb crossing 60 px in a frame would otherwise jump in 60 px steps on a 144 Hz screen).
+The per-sim-frame pass (`drawFighter`) only reads position, facing, the pose and the colours/glows that go with it, plus the debug boxes; the figure itself is painted per display frame (`paintFighter`), with the ground shadow drawn at the interpolated height so it stays on the floor.
+A snapped position snaps the pose too, so a warp never smears the figure through a blend of two unrelated stances.
+
 Frame pacing (`src/render/pacer.ts`): Worker `frame` messages do not land on exact 16.67 ms boundaries, so resetting that elapsed counter to 0 on arrival would put the transport's jitter straight on screen - a late snapshot freezes the drawn motion until it arrives, an early one skips the drawn position forward to it.
 The counter instead carries the signed error into the next interval (`carryOver`), and `alphaFor` honours `ALPHA_SLACK` (a quarter frame, ~4 ms) of extrapolation either side of the segment, so a late snapshot is run slightly ahead of and an early one slightly behind the drawn segment.
 Drawn distance per millisecond is then constant through the jitter; at fighter walk speed the slack is worth about a pixel of overshoot.

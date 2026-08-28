@@ -4,7 +4,7 @@ import {
   PR_ACTIVE, PR_X, PR_Y, PR_OWNER, PROJ_BASE, PROJ_SIZE, S_HITSTOP, S_PHASE, S_SUDDEN, pbase, type Character, type SimEvent,
 } from '@gamep2p/sim';
 import { clampStage, STAGES, stageRng, type StageDef } from './stages.js';
-import { buildFor, poseFor, poseInputFromState, type Build, type Pt } from './pose.js';
+import { buildFor, mixPose, poseFor, poseInputFromState, type Build, type Pose, type Pt } from './pose.js';
 import { alphaFor, lerpPos, SNAP_DIST } from './interp.js';
 import { carryOver } from './pacer.js';
 import { approach, cameraTarget, MIN_ZOOM } from './camera.js';
@@ -22,6 +22,15 @@ const GOLD = 0xf5c542;
 const enum St { Idle = 0, Walk, Crouch, Jump, Attack, Hitstun, Blockstun, Knockdown, Getup, Dash, Backdash, Throwing, Thrown, KO, Win }
 
 interface Pos { x: number; y: number }
+/** Everything about a fighter's look that comes from the sim frame rather than from its pose. */
+interface FighterStyle {
+  build: Build;
+  color: number;
+  dark: number;
+  inBlock: boolean;
+  /** Active-frames hitbox of the current move, for the strike glow, or null. */
+  strike: { x: number; y: number; w: number; h: number; kick: boolean; base: number } | null;
+}
 interface ProjDraw { x: number; y: number; color: number }
 
 /** Pixi renderer for the fight. Reads a state snapshot each frame; owns only cosmetic state. */
@@ -57,6 +66,10 @@ export class Arena {
   // Render interpolation: positions of the last two sim frames plus the time since the newer one.
   private prevPos: [Pos, Pos] = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
   private curPos: [Pos, Pos] = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
+  /** Poses of the last two sim frames; the ticker blends them so limbs move at display rate. */
+  private prevPose: [Pose | null, Pose | null] = [null, null];
+  private curPose: [Pose | null, Pose | null] = [null, null];
+  private style: [FighterStyle | null, FighterStyle | null] = [null, null];
   private prevProj: ProjDraw[] = [];
   private curProj: ProjDraw[] = [];
   private prevCam = VIEW_W / 2;
@@ -200,9 +213,11 @@ export class Arena {
     }
     this.curProj = proj;
     this.prevPos = this.seenFrame ? this.curPos : [{ ...this.curPos[0] }, { ...this.curPos[1] }];
+    this.prevPose = this.curPose;
     this.curPos = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
+    this.curPose = [null, null];
     for (let p = 0 as 0 | 1; p < 2; p = (p + 1) as 0 | 1) this.drawFighter(s, p);
-    if (!this.seenFrame) { this.prevPos = [{ ...this.curPos[0] }, { ...this.curPos[1] }]; this.prevCam = this.camX; this.prevZoom = this.camZoom; this.prevProj = this.curProj; }
+    if (!this.seenFrame) { this.prevPos = [{ ...this.curPos[0] }, { ...this.curPos[1] }]; this.prevPose = this.curPose; this.prevCam = this.camX; this.prevZoom = this.camZoom; this.prevProj = this.curProj; }
     this.seenFrame = true;
     // Keep any overshoot from the interval just finished so jittered `frame` messages do not
     // freeze or jump the interpolation (see pacer.ts).
@@ -216,10 +231,14 @@ export class Arena {
     this.lastPhase = phase;
   }
 
+  /**
+   * Read a fighter's sim frame: its position, its facing, the pose it holds this frame and the
+   * colours/glows that go with it. The figure itself is painted later, per display frame, so the
+   * limbs can be blended between two sim poses (see `paintFighter`).
+   */
   private drawFighter(s: Int32Array, p: 0 | 1): void {
     const ch = this.chars![p];
     const b = pbase(p);
-    const g = this.fighters[p]!;
     const x = s[b + P_X]! / 64;
     const y = FLOOR - s[b + P_Y]! / 64;
     const facing = s[b + P_FACING]!;
@@ -228,15 +247,38 @@ export class Arena {
     const inp = poseInputFromState(s, p, ch);
     const inHit = inp.hitstun;
     const inBlock = inp.blockstun || st === St.Blockstun;
-    const color = inHit ? 0xffffff : base;
-    const dark = inHit ? 0xd8dbe2 : shade(base, 0.62);
-    const build = buildFor(ch);
-    const pose = poseFor(inp, ch);
+    const mv = activeHitbox(s, p, ch);
+    this.curPos[p] = { x, y };
+    this.curPose[p] = poseFor(inp, ch);
+    this.style[p] = {
+      build: buildFor(ch),
+      color: inHit ? 0xffffff : base,
+      dark: inHit ? 0xd8dbe2 : shade(base, 0.62),
+      inBlock,
+      strike: mv ? { ...mv.hitbox, kick: mv.cmd === 'LK' || mv.cmd === 'RK' || mv.cmd === 'LK+RK', base } : null,
+    };
+    this.fighters[p]!.scale.x = facing;
+
+    // Boxes live in the fighter's own space so they ride the same interpolated position.
+    const bx = this.boxes[p]!;
+    bx.clear();
+    if (this.showBoxes) {
+      const hu = hurtbox(s, p, ch);
+      const fx = (lx: number, lw: number) => (facing === 1 ? lx : -lx - lw);
+      bx.rect(fx(hu.x, hu.w), -hu.y - hu.h, hu.w, hu.h).stroke({ color: 0x3bff8a, width: 2, alpha: 0.9 });
+      const pb = ch.pushbox;
+      bx.rect(fx(pb.x, pb.w), -pb.y - pb.h, pb.w, pb.h).stroke({ color: 0xffffff, width: 1, alpha: 0.35 });
+      if (mv) bx.rect(fx(mv.hitbox.x, mv.hitbox.w), -mv.hitbox.y - mv.hitbox.h, mv.hitbox.w, mv.hitbox.h).fill({ color: 0xff3b3b, alpha: 0.35 }).stroke({ color: 0xff3b3b, width: 2 });
+    }
+  }
+
+  /** Draw the figure for one player from an already-blended pose at an already-interpolated height. */
+  private paintFighter(p: 0 | 1, pose: Pose, y: number): void {
+    const g = this.fighters[p]!;
+    const { build, color, dark, inBlock, strike } = this.style[p]!;
 
     g.clear();
-    this.curPos[p] = { x, y };
-    g.scale.x = facing;
-    // Shadow shrinks as the fighter rises.
+    // Shadow shrinks as the fighter rises. Drawn at the interpolated height so it stays on the floor.
     const air = Math.max(0, FLOOR - y);
     g.ellipse(0, air, 34 - Math.min(18, air * 0.08), 8).fill({ color: 0x000000, alpha: 0.5 - Math.min(0.3, air * 0.002) });
 
@@ -257,30 +299,16 @@ export class Arena {
     // Rim light so the silhouette separates from the stage; bright while blocking.
     g.circle(pose.head.x + pose.lean * 0.6, pose.head.y, build.headR).stroke({ color: 0xffffff, alpha: inBlock ? 0.9 : 0.25, width: inBlock ? 3 : 1.5 });
     // Attack telegraph: a bright glow at the striking limb during active frames.
-    const mv = activeHitbox(s, p, ch);
-    if (mv) {
-      const hb = mv.hitbox;
-      const kick = mv.cmd === 'LK' || mv.cmd === 'RK' || mv.cmd === 'LK+RK';
-      const tip = kick ? pose.footF : pose.handF;
+    if (strike) {
+      const tip = strike.kick ? pose.footF : pose.handF;
       g.circle(tip.x, tip.y, build.limb + 6).fill({ color: 0xffffff, alpha: 0.9 });
-      g.roundRect(hb.x, -(hb.y + hb.h), hb.w, hb.h, 12).stroke({ color: base, alpha: 0.55, width: 3 });
+      g.roundRect(strike.x, -(strike.y + strike.h), strike.w, strike.h, 12).stroke({ color: strike.base, alpha: 0.55, width: 3 });
     }
     // Block shield in front of the guard.
     if (inBlock) {
       const top = pose.neck.y + 6;
       const bottom = pose.down ? -10 : -8;
       g.roundRect(build.shoulder + 6, top, 10, bottom - top, 4).fill({ color: GOLD, alpha: 0.9 });
-    }
-    // Boxes live in the fighter's own space so they ride the same interpolated position.
-    const bx = this.boxes[p]!;
-    bx.clear();
-    if (this.showBoxes) {
-      const hu = hurtbox(s, p, ch);
-      const fx = (lx: number, lw: number) => (facing === 1 ? lx : -lx - lw);
-      bx.rect(fx(hu.x, hu.w), -hu.y - hu.h, hu.w, hu.h).stroke({ color: 0x3bff8a, width: 2, alpha: 0.9 });
-      const pb = ch.pushbox;
-      bx.rect(fx(pb.x, pb.w), -pb.y - pb.h, pb.w, pb.h).stroke({ color: 0xffffff, width: 1, alpha: 0.35 });
-      if (mv) bx.rect(fx(mv.hitbox.x, mv.hitbox.w), -mv.hitbox.y - mv.hitbox.h, mv.hitbox.w, mv.hitbox.h).fill({ color: 0xff3b3b, alpha: 0.35 }).stroke({ color: 0xff3b3b, width: 2 });
     }
   }
 
@@ -342,6 +370,13 @@ export class Arena {
       const { x, y } = lerpPos(prev.x, prev.y, cur.x, cur.y, a);
       this.fighters[p]!.position.set(x, y);
       this.boxes[p]!.position.set(x, y);
+      const curPose = this.curPose[p];
+      if (!curPose || !this.style[p]) continue;
+      // A warp (round reset, throw) snaps the position, so the pose must snap with it rather than
+      // smear the figure through a blend of two unrelated stances.
+      const prevPose = this.prevPose[p];
+      const snapped = Math.abs(cur.x - prev.x) > SNAP_DIST || Math.abs(cur.y - prev.y) > SNAP_DIST;
+      this.paintFighter(p, prevPose && !snapped ? mixPose(prevPose, curPose, a) : curPose, y);
     }
     this.projectiles.clear();
     for (let i = 0; i < this.curProj.length; i++) {

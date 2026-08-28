@@ -65,7 +65,11 @@ function lerpPt(a: Pt, b: Pt, t: number): Pt {
   return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) };
 }
 
-function mix(a: Pose, b: Pose, t: number): Pose {
+/**
+ * Blend two poses. Used both to shape a single frame's pose and, by the renderer, to draw the
+ * figure between two sim frames so the limbs glide at display rate instead of stepping at 60 Hz.
+ */
+export function mixPose(a: Pose, b: Pose, t: number): Pose {
   return {
     head: lerpPt(a.head, b.head, t),
     neck: lerpPt(a.neck, b.neck, t),
@@ -165,7 +169,7 @@ export function poseFor(inp: PoseInput, ch: Character): Pose {
     if (st === St.Knockdown || st === St.KO) {
       // Fall: tilt from a hit pose into the lying pose over the first frames.
       const k = Math.min(1, t / 8);
-      const fall = mix(hit(h, 1), lying(h), k);
+      const fall = mixPose(hit(h, 1), lying(h), k);
       return fall;
     }
     return lying(h);
@@ -174,7 +178,7 @@ export function poseFor(inp: PoseInput, ch: Character): Pose {
   switch (st) {
     case St.Getup: {
       const k = Math.min(1, t / 14);
-      return mix(lying(h), stance(h, 0), k);
+      return mixPose(lying(h), stance(h, 0), k);
     }
     case St.KO:
     case St.Knockdown:

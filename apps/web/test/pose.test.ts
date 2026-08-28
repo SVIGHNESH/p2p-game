@@ -3,7 +3,7 @@ import { createState, parseCharacter, P_STATE, P_STATE_T, P_MOVE, P_Y, P_VY, pba
 import kael from '../../../packages/sim/characters/kael.json';
 import brak from '../../../packages/sim/characters/brak.json';
 import sable from '../../../packages/sim/characters/sable.json';
-import { buildFor, poseFor, poseInputFromState, type PoseInput } from '../src/render/pose.js';
+import { buildFor, mixPose, poseFor, poseInputFromState, type PoseInput } from '../src/render/pose.js';
 
 const KAEL: Character = parseCharacter(kael);
 const BRAK: Character = parseCharacter(brak);
@@ -97,5 +97,37 @@ describe('pose', () => {
     expect(i.airY).toBe(12);
     expect(i.vy).toBe(-2);
     expect(i.stateT).toBe(3);
+  });
+});
+
+describe('mixPose', () => {
+  const A = poseFor(inp({ stateT: 7 }), KAEL);
+  const B = poseFor(inp({ state: St.Crouch, crouch: true, stateT: 4 }), KAEL);
+
+  it('returns the endpoints exactly at t=0 and t=1', () => {
+    expect(mixPose(A, B, 0)).toEqual(A);
+    expect(mixPose(A, B, 1)).toEqual(B);
+  });
+
+  it('places every joint between the two poses at t=0.5', () => {
+    const m = mixPose(A, B, 0.5);
+    for (const k of ['head', 'neck', 'hip', 'handF', 'handB', 'footF', 'footB'] as const) {
+      expect(m[k].x).toBeCloseTo((A[k].x + B[k].x) / 2, 6);
+      expect(m[k].y).toBeCloseTo((A[k].y + B[k].y) / 2, 6);
+    }
+    expect(m.lean).toBeCloseTo((A.lean + B.lean) / 2, 6);
+  });
+
+  it('switches the lying flag at the halfway point instead of blending it', () => {
+    const down = poseFor(inp({ state: St.Knockdown, knockdown: true, stateT: 20 }), KAEL);
+    expect(down.down).toBe(true);
+    expect(mixPose(A, down, 0.4).down).toBe(false);
+    expect(mixPose(A, down, 0.6).down).toBe(true);
+  });
+
+  it('moves a joint monotonically as t grows, so a blended frame never overshoots', () => {
+    const xs = [0, 0.25, 0.5, 0.75, 1].map((t) => mixPose(A, B, t).hip.y);
+    const rising = B.hip.y > A.hip.y;
+    for (let i = 1; i < xs.length; i++) expect(rising ? xs[i]! > xs[i - 1]! : xs[i]! < xs[i - 1]!).toBe(true);
   });
 });
