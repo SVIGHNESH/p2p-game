@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ATTACK_S, envelope, noise, tone, type SfxContext } from '../src/audio/synth.js';
+import { ATTACK_S, envelope, LIMIT_DB, LIMIT_RATIO, limiter, noise, tone, type SfxContext } from '../src/audio/synth.js';
 
 function spyCtx() {
   const starts: number[] = [];
@@ -82,5 +82,43 @@ describe('synth', () => {
     const ramps = recorder();
     envelope(ramps.param, 0, 0.1, 0);
     for (const c of ramps.calls) expect(c[2]).toBeGreaterThan(0);
+  });
+});
+
+describe('limiter', () => {
+  const compCtx = () => {
+    const made: Record<string, number>[] = [];
+    const p = (o: Record<string, number>, k: string) => ({ get value() { return o[k] ?? 0; }, set value(v: number) { o[k] = v; } });
+    let connectedTo: unknown = null;
+    const ctx = {
+      destination: { name: 'dest' } as unknown as AudioNode,
+      createDynamicsCompressor: () => {
+        const o: Record<string, number> = {};
+        made.push(o);
+        return {
+          threshold: p(o, 'threshold'), knee: p(o, 'knee'), ratio: p(o, 'ratio'),
+          attack: p(o, 'attack'), release: p(o, 'release'),
+          connect: (d: unknown) => { connectedTo = d; },
+        } as unknown as DynamicsCompressorNode;
+      },
+    } as unknown as SfxContext;
+    return { ctx, made, to: () => connectedTo, dest: ctx.destination };
+  };
+
+  it('builds a near-brickwall compressor wired to the destination', () => {
+    const f = compCtx();
+    const node = limiter(f.ctx);
+    expect(f.made).toHaveLength(1);
+    expect(f.made[0]).toMatchObject({ threshold: LIMIT_DB, knee: 0, ratio: LIMIT_RATIO });
+    const c = f.made[0]!;
+    expect(c.attack!).toBeGreaterThan(0);
+    expect(c.release!).toBeGreaterThan(c.attack!);
+    expect(f.to()).toBe(f.dest);
+    expect(node).not.toBe(f.dest);
+  });
+
+  it('falls back to the destination when the context has no compressor', () => {
+    const dest = {} as AudioNode;
+    expect(limiter({ destination: dest } as unknown as SfxContext)).toBe(dest);
   });
 });

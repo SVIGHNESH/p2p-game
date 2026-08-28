@@ -18,6 +18,8 @@ export interface SfxContext {
   createBuffer(channels: number, length: number, sampleRate: number): AudioBuffer;
   createBufferSource(): AudioBufferSourceNode;
   createBiquadFilter(): BiquadFilterNode;
+  /** Optional: absent on the test fakes and on contexts that predate the node. */
+  createDynamicsCompressor?(): DynamicsCompressorNode;
   sampleRate: number;
 }
 
@@ -101,4 +103,33 @@ export function noise(ctx: SfxContext, dest: AudioNode, dur: number, gain: numbe
   g.connect(dest);
   src.start(t);
   src.stop(t + dur);
+}
+
+/**
+ * Peak threshold of the SFX limiter, in dB, and the ratio above it.
+ *
+ * Fight sounds are summed raw into one gain node: a heavy hit alone is 0.9 (noise) + 0.35 (tone), and a
+ * KO frequently lands on the same frame as a `land` and the tail of a previous hit. Anything past 1.0 is
+ * hard-clipped by the output device, which is heard as a crackle exactly on the loudest, most important
+ * moments. A near-brickwall compressor in front of the destination turns that clip into a smooth duck.
+ */
+export const LIMIT_DB = -6;
+export const LIMIT_RATIO = 20;
+
+/**
+ * Build the node a sound bus should connect to instead of `ctx.destination`.
+ *
+ * Returns the limiter (already connected to the destination), or the destination itself on a context
+ * that has no compressor (older browsers, and the test fakes that do not implement one).
+ */
+export function limiter(ctx: SfxContext): AudioNode {
+  if (!ctx.createDynamicsCompressor) return ctx.destination;
+  const c = ctx.createDynamicsCompressor();
+  c.threshold.value = LIMIT_DB;
+  c.knee.value = 0;
+  c.ratio.value = LIMIT_RATIO;
+  c.attack.value = 0.003;
+  c.release.value = 0.15;
+  c.connect(ctx.destination);
+  return c;
 }

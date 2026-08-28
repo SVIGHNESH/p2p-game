@@ -1,5 +1,5 @@
 import type { SimEvent } from '@gamep2p/sim';
-import { noise, tone, type SfxContext } from './synth.js';
+import { limiter, noise, tone, type SfxContext } from './synth.js';
 
 export type { SfxContext };
 
@@ -43,7 +43,8 @@ export class Sfx {
     this.ctx = ctx;
     this.master = ctx.createGain();
     this.master.gain.value = this.volume;
-    this.master.connect(ctx.destination);
+    // Through the limiter, never straight to the destination: overlapping impacts sum past full scale.
+    this.master.connect(limiter(ctx));
   }
 
   setVolume(v: number): void {
