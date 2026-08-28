@@ -13,6 +13,7 @@ import { approach, cameraTarget, MIN_ZOOM } from './camera.js';
 import { shakeAdd, shakeInit, shakeStep } from './shake.js';
 import { drawnTurn, turnStep } from './turn.js';
 import { trailAlpha, trailPush, trailStep, trailWorthy, type TrailSample } from './trail.js';
+import { groundShadow } from './shadow.js';
 import { flashScale, reducedMotion, shakeScale } from '../ui/motion.js';
 import { impactStep, impactZoom } from './impact.js';
 import { clampDelta, stepBannerScale, stepFlash, stepSparks, type Spark } from './fx.js';
@@ -54,6 +55,11 @@ export class Arena {
   private readonly trails = [new Graphics(), new Graphics()];
   /** Live afterimage samples per fighter, emitted on fast sim frames and aged on the ticker. */
   private trail: [TrailSample[], TrailSample[]] = [[], []];
+  /**
+   * Ground shadows, kept out of the fighter Graphics so they do not ride the facing turn's
+   * horizontal scale (see shadow.ts).
+   */
+  private readonly shadows = [new Graphics(), new Graphics()];
   private readonly fighters = [new Graphics(), new Graphics()];
   private readonly boxes = [new Graphics(), new Graphics()];
   private readonly fx = new Graphics();
@@ -110,7 +116,7 @@ export class Arena {
     await this.app.init({ width: VIEW_W, height: VIEW_H, background: 0x0b0d12, antialias: true, resolution, autoDensity: true });
     host.appendChild(this.app.canvas);
     this.drawBackground();
-    this.world.addChild(this.bg, this.parallax, this.floor, this.projectiles, this.trails[0]!, this.trails[1]!, this.fighters[0]!, this.fighters[1]!, this.boxes[0]!, this.boxes[1]!, this.fx);
+    this.world.addChild(this.bg, this.parallax, this.floor, this.projectiles, this.shadows[0]!, this.shadows[1]!, this.trails[0]!, this.trails[1]!, this.fighters[0]!, this.fighters[1]!, this.boxes[0]!, this.boxes[1]!, this.fx);
     this.app.stage.addChild(this.world, this.banner);
     this.app.ticker.add(() => this.cosmetic());
   }
@@ -355,16 +361,23 @@ export class Arena {
     }
   }
 
+  /**
+   * Draw the ground shadow for one player. It shrinks as the fighter rises and is drawn at the
+   * interpolated height, so it stays welded to the floor line for the whole arc of a jump.
+   */
+  private paintShadow(p: 0 | 1, y: number): void {
+    const g = this.shadows[p]!;
+    g.clear();
+    const { rx, ry, alpha } = groundShadow(FLOOR - y);
+    g.ellipse(0, FLOOR - y, rx, ry).fill({ color: 0x000000, alpha });
+  }
+
   /** Draw the figure for one player from an already-blended pose at an already-interpolated height. */
   private paintFighter(p: 0 | 1, pose: Pose, y: number): void {
     const g = this.fighters[p]!;
     const { build, color, dark, inBlock, strike } = this.style[p]!;
 
     g.clear();
-    // Shadow shrinks as the fighter rises. Drawn at the interpolated height so it stays on the floor.
-    const air = Math.max(0, FLOOR - y);
-    g.ellipse(0, air, 34 - Math.min(18, air * 0.08), 8).fill({ color: 0x000000, alpha: 0.5 - Math.min(0.3, air * 0.002) });
-
     const shoulder: Pt = { x: pose.neck.x + pose.lean, y: pose.neck.y + 4 };
     const shB: Pt = { x: shoulder.x - build.shoulder * 0.35, y: shoulder.y + 2 };
     const shF: Pt = { x: shoulder.x + build.shoulder * 0.35, y: shoulder.y + 2 };
@@ -461,8 +474,12 @@ export class Arena {
       this.fighters[p]!.position.set(x, y);
       this.fighters[p]!.scale.x = drawnTurn(this.turn[p]!, this.facing[p]!);
       this.boxes[p]!.position.set(x, y);
+      // The shadow shares the fighter's position but not its turn scale, so a cross-over does not
+      // pinch it to a sliver on the ground.
+      this.shadows[p]!.position.set(x, y);
       const curPose = this.curPose[p];
       if (!curPose || !this.style[p]) continue;
+      this.paintShadow(p, y);
       this.paintTrail(p);
       // A warp (round reset, throw) snaps the position, so the pose must snap with it rather than
       // smear the figure through a blend of two unrelated stances.

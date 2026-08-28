@@ -324,7 +324,9 @@ Projectiles are paired between the two snapshots by their sim slot (`prevBySlot`
 Two snapshots more than `SNAP_DIST` (90 px) apart are a teleport (round reset, throw warp) and snap instead of smearing.
 
 Poses are blended the same way: `poseFor` runs once per sim frame and the ticker draws the figure from `mixPose(prevPose, curPose, alpha)`, so the limbs glide at display rate instead of stepping at 60 Hz (a limb crossing 60 px in a frame would otherwise jump in 60 px steps on a 144 Hz screen).
-The per-sim-frame pass (`drawFighter`) only reads position, facing, the pose and the colours/glows that go with it, plus the debug boxes; the figure itself is painted per display frame (`paintFighter`), with the ground shadow drawn at the interpolated height so it stays on the floor.
+The per-sim-frame pass (`drawFighter`) only reads position, facing, the pose and the colours/glows that go with it, plus the debug boxes; the figure itself is painted per display frame (`paintFighter`).
+Ground shadow (`src/render/shadow.ts`): the shadow ellipse is drawn at the interpolated height, so it stays welded to the floor line for the whole arc of a jump, shrinking and fading with `groundShadow(air)`.
+It is painted into its own unscaled Graphics rather than into the figure's, because the figure's horizontal scale is the facing turn: a body mid-turn is drawn as little as `MIN_TURN_SCALE` wide, and a shadow riding that transform pinched to a sliver on the ground and snapped back on every cross-over.
 A snapped position snaps the pose too, so a warp never smears the figure through a blend of two unrelated stances.
 Facing (`src/render/turn.ts`): the sim flips a fighter's facing on the single frame the two cross over, and writing that straight onto the figure's horizontal scale mirrored a whole body between two display frames.
 The drawn scale is instead walked from -1 to +1 over `TURN_MS` (90 ms) of wall-clock time, so the figure spins on the spot at the same speed on any monitor, and `MIN_TURN_SCALE` keeps it from collapsing to nothing as it passes edge-on.
