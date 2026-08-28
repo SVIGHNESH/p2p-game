@@ -163,7 +163,10 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
 
 - Keyboard and Gamepad API are **polled** once per tick into a u16 bitmask; the Worker receives the bitmask via `postMessage`.
   Event-driven input drops presses between frames.
-- Gamepad-first menu navigation (`src/input/padNav.ts`): menus poll `navigator.getGamepads()` every 50 ms through `PadEdges`, which reports rising edges only, so a held button fires once.
+- Gamepad-first menu navigation (`src/input/padNav.ts`): menus poll `navigator.getGamepads()` every 16 ms through `PadEdges`, which reports rising edges only, so a held button fires once.
+  The four direction bits are the exception: holding one repeats after `DAS_MS` (400 ms) and then every `ARR_MS` (90 ms), matching the auto-repeat the browser already gives a held arrow key, so a stick held across a long character grid glides instead of needing one tap per cell.
+  `ok` and `back` never repeat, and releasing a direction clears its deadline so the next press pays the full delay again.
+  The repeat is driven by a caller-supplied monotonic clock that defaults to 0, so a caller wanting edges only gets exactly the old behaviour.
   Standard mapping for menus: dpad or left stick = move, `A`/`X` = confirm, `B`/`Y` = back; the Title and Results menus accept any pad, character select uses pad 0 for P1 and pad 1 for P2.
   Edge state must live outside React re-renders (a ref), otherwise a re-registered poller sees a held button as a new press.
 - Sampling rule: the main thread keeps a held-key set from `keydown`/`keyup` (`KeyboardEvent.code`, so layouts do not matter) and samples it plus `navigator.getGamepads()` on every animation frame, posting `{p1, p2}` only when a mask changes.

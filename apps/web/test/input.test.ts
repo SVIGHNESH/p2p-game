@@ -51,6 +51,40 @@ describe('gamepad menu navigation', () => {
   });
 });
 
+describe('gamepad menu auto-repeat', () => {
+  it('repeats a held direction after DAS and then every ARR, and never repeats ok/back', async () => {
+    const { NAV, PadEdges, DAS_MS, ARR_MS } = await import('../src/input/padNav.js');
+    const e = new PadEdges();
+    const right = [pad([15])];
+    expect(e.next(right, 0)).toEqual([NAV.right]);       // press
+    expect(e.next(right, DAS_MS - 1)).toEqual([0]);      // still inside the delay
+    expect(e.next(right, DAS_MS)).toEqual([NAV.right]);  // first repeat
+    expect(e.next(right, DAS_MS + ARR_MS - 1)).toEqual([0]);
+    expect(e.next(right, DAS_MS + ARR_MS)).toEqual([NAV.right]);
+    // Releasing clears the deadline, so the next press pays the full delay again.
+    expect(e.next([pad([])], DAS_MS + 500)).toEqual([0]);
+    expect(e.next(right, DAS_MS + 600)).toEqual([NAV.right]);
+    expect(e.next(right, DAS_MS + 600 + ARR_MS)).toEqual([0]);
+
+    const ok = new PadEdges();
+    const held = [pad([0, 1])];
+    expect(ok.next(held, 0)).toEqual([NAV.ok | NAV.back]);
+    expect(ok.next(held, 10_000)).toEqual([0]);
+  });
+
+  it('gives a direction already held on the first call a full delay, and does not repeat on a frozen clock', async () => {
+    const { NAV, PadEdges, DAS_MS } = await import('../src/input/padNav.js');
+    const e = new PadEdges();
+    const down = [pad([13])];
+    expect(e.next(down, 0)).toEqual([NAV.down]);
+    // Same timestamp on every call (the default clock): the deadline is never reached.
+    for (let i = 0; i < 5; i++) expect(e.next(down)).toEqual([0]);
+    const late = new PadEdges();
+    expect(late.next(down, 1000)).toEqual([NAV.down]);
+    expect(late.next(down, 1000 + DAS_MS)).toEqual([NAV.down]);
+  });
+});
+
 describe('poller edge flush', () => {
   /** Minimal Window stand-in: enough of addEventListener/removeEventListener to drive attach(). */
   function fakeWindow() {
