@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IN_DOWN, IN_LK, IN_LP, IN_RIGHT, IN_UP, createState, MAX_HP } from '@gamep2p/sim';
-import { padMask } from '../src/input/poller.js';
+import { InputPoller, padMask } from '../src/input/poller.js';
 import { hudFrom } from '../src/match.js';
 import { DEFAULT_P1, DEFAULT_P2, ACTIONS } from '../src/input/bindings.js';
 
@@ -48,5 +48,54 @@ describe('gamepad menu navigation', () => {
     expect(edges.next([pad([0]), pad([15])])).toEqual([0, NAV.right]);
     expect(edges.next([pad([]), pad([15, 0])])).toEqual([0, NAV.ok]);
     expect(edges.next([pad([0]), null])).toEqual([NAV.ok, 0]);
+  });
+});
+
+describe('poller edge flush', () => {
+  /** Minimal Window stand-in: enough of addEventListener/removeEventListener to drive attach(). */
+  function fakeWindow() {
+    const ls: Record<string, Array<(e: never) => void>> = {};
+    return {
+      target: {
+        addEventListener: (t: string, f: (e: never) => void) => { (ls[t] ??= []).push(f); },
+        removeEventListener: (t: string, f: (e: never) => void) => { ls[t] = (ls[t] ?? []).filter((g) => g !== f); },
+      } as unknown as Window,
+      fire: (t: string, e: unknown) => (ls[t] ?? []).forEach((f) => f(e as never)),
+      count: (t: string) => (ls[t] ?? []).length,
+    };
+  }
+
+  it('calls back on a press and on the matching release, with the new mask already visible', () => {
+    const poller = new InputPoller([DEFAULT_P1, DEFAULT_P2]);
+    const w = fakeWindow();
+    const seen: number[] = [];
+    const detach = poller.attach(w.target, () => { seen.push(poller.sample()[0]); });
+
+    w.fire('keydown', { code: DEFAULT_P1.LP, repeat: false, preventDefault: () => {} });
+    expect(seen).toEqual([IN_LP]);
+    w.fire('keyup', { code: DEFAULT_P1.LP });
+    expect(seen).toEqual([IN_LP, 0]);
+
+    detach();
+    expect(w.count('keydown')).toBe(0);
+  });
+
+  it('ignores auto-repeat and releases of keys that were never held', () => {
+    const poller = new InputPoller([DEFAULT_P1, DEFAULT_P2]);
+    const w = fakeWindow();
+    let edges = 0;
+    poller.attach(w.target, () => { edges++; });
+
+    w.fire('keydown', { code: DEFAULT_P1.LP, repeat: true, preventDefault: () => {} });
+    w.fire('keyup', { code: DEFAULT_P1.RK });
+    expect(edges).toBe(0);
+  });
+
+  it('works without a callback', () => {
+    const poller = new InputPoller([DEFAULT_P1, DEFAULT_P2]);
+    const w = fakeWindow();
+    poller.attach(w.target);
+    expect(() => w.fire('keydown', { code: DEFAULT_P1.LP, repeat: false, preventDefault: () => {} })).not.toThrow();
+    expect(poller.sample()[0]).toBe(IN_LP);
   });
 });

@@ -81,7 +81,7 @@ export function OnlineResults({ winner, start, reason, download, rematch, back, 
 
   return (
     <Results
-      winner={winner} p1={start.p1} p2={start.p2} reason={reason} status={status} download={download} tally={tally}
+      winner={winner} p1={start.p1} p2={start.p2} reason={reason} status={status} download={download} tally={tally ?? null}
       rematch={peerLeft ? null : () => setVoted(true)}
       back={leave}
     />

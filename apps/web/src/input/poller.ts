@@ -19,14 +19,25 @@ export class InputPoller {
     this.bindings = b;
   }
 
-  attach(target: Window = window): () => void {
+  /**
+   * Listen for key events on `target`.
+   *
+   * `onEdge` is called right after a keydown or keyup has changed the held set, so the owner can
+   * sample and forward the new bitmask immediately instead of waiting for the next animation frame.
+   * A key pressed just after a frame was sampled would otherwise sit unseen for up to a whole
+   * display frame (~16 ms) before the Worker's next tick could act on it; flushing on the edge cuts
+   * that dead time to a postMessage. The Worker still ticks on its own fixed clock, so this changes
+   * only how fresh the input it reads is, never when or how often it steps.
+   */
+  attach(target: Window = window, onEdge?: () => void): () => void {
     const down = (e: KeyboardEvent) => {
       if (e.repeat) return;
       this.held.add(e.code);
       this.tapped.add(e.code);
       if (this.isBound(e.code)) e.preventDefault();
+      onEdge?.();
     };
-    const up = (e: KeyboardEvent) => this.held.delete(e.code);
+    const up = (e: KeyboardEvent) => { if (this.held.delete(e.code)) onEdge?.(); };
     const blur = () => { this.held.clear(); this.tapped.clear(); };
     target.addEventListener('keydown', down);
     target.addEventListener('keyup', up);

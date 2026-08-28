@@ -168,6 +168,9 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
   Edge state must live outside React re-renders (a ref), otherwise a re-registered poller sees a held button as a new press.
 - Sampling rule: the main thread keeps a held-key set from `keydown`/`keyup` (`KeyboardEvent.code`, so layouts do not matter) and samples it plus `navigator.getGamepads()` on every animation frame, posting `{p1, p2}` only when a mask changes.
   A 16 ms `setInterval` keeps sampling while `requestAnimationFrame` is paused in a hidden tab.
+- Edge flush: `attach()` also takes an `onEdge` callback and fires it after every `keydown`/`keyup` that actually changed the held set (auto-repeat and releases of unheld keys are ignored), and both match controllers use it to sample and post on the spot.
+  Polling alone leaves a press sitting unseen for up to a display frame before the Worker's next tick can act on it; flushing on the edge cuts that dead time to a `postMessage`, on the press and on the release alike.
+  This changes only how fresh the bitmask the Worker reads is - the Worker still ticks on its own fixed 16.67 ms clock - so replay and rollback determinism are untouched.
 - Press latching (`src/input/latch.ts`): polling alone loses a button tapped and released inside one 16.67 ms frame, because both the browser sampler and the Worker keep only the newest bitmask.
   `PressLatch` records the rising edge of every attack bit it is shown and ORs it into the next tick, so a press is guaranteed at least one frame of life and short taps always produce a move.
   The poller applies the same rule to keys pressed since the last `sample()`; the Worker applies it again on receipt, which covers the race between the rAF sampler and the 16 ms fallback both draining the same tap.

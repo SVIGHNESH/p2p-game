@@ -51,7 +51,8 @@ export interface MatchHandlers {
 
 /**
  * Local-versus match: owns the sim Worker and the input poller. The main thread samples both
- * players' bitmasks once per animation frame (and on a timer when hidden) and posts them.
+ * players' bitmasks once per animation frame (and on a timer when hidden) and posts them, plus
+ * immediately on every key edge so a press does not wait for the next frame to reach the Worker.
  */
 export class LocalMatch {
   readonly chars: [Character, Character];
@@ -87,7 +88,7 @@ export class LocalMatch {
   }
 
   start(): void {
-    this.detach = this.poller.attach();
+    this.detach = this.poller.attach(window, () => this.sendInputs());
     const pump = () => {
       this.sendInputs();
       this.raf = requestAnimationFrame(pump);
@@ -237,7 +238,7 @@ export class OnlineMatch {
   }
 
   start(): void {
-    this.detach = this.poller.attach();
+    this.detach = this.poller.attach(window, () => this.sendInput());
     const pump = () => { this.sendInput(); this.raf = requestAnimationFrame(pump); };
     this.raf = requestAnimationFrame(pump);
     this.fallback = setInterval(() => this.sendInput(), 16);
