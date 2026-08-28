@@ -320,6 +320,7 @@ Screens:
 
 Rendering: 1280x720 logical, scaled to fit, 60 fps.
 The sim advances at a fixed 60 Hz in the Worker while the display ticks at the monitor's rate, so the renderer interpolates between the last two snapshots (`src/render/interp.ts`): each ticker frame places the fighters, their boxes, the projectiles and the parallax camera `elapsed / 16.67 ms` of the way from the previous sim frame to the current one.
+Projectiles are paired between the two snapshots by their sim slot (`prevBySlot`), not by their position in the packed draw list: when one of two live projectiles expires the list shifts down, and pairing by index would interpolate the survivor from the dead projectile's last position - a full-screen smear for a frame. A projectile that spawned this frame has no previous record and is drawn where it is.
 Two snapshots more than `SNAP_DIST` (90 px) apart are a teleport (round reset, throw warp) and snap instead of smearing.
 
 Poses are blended the same way: `poseFor` runs once per sim frame and the ticker draws the figure from `mixPose(prevPose, curPose, alpha)`, so the limbs glide at display rate instead of stepping at 60 Hz (a limb crossing 60 px in a frame would otherwise jump in 60 px steps on a 144 Hz screen).

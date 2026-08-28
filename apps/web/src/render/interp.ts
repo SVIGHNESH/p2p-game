@@ -52,3 +52,18 @@ export function lerpPos(prevX: number, prevY: number, curX: number, curY: number
   if (dx * dx + dy * dy > SNAP_DIST * SNAP_DIST) return { x: curX, y: curY };
   return { x: prevX + dx * a, y: prevY + dy * a };
 }
+
+/**
+ * Find the previous-frame draw record for a projectile slot.
+ *
+ * Projectiles live in fixed sim slots but are packed into the draw list only while active, so the
+ * list index is not a stable identity: when the older of two live projectiles expires, everything
+ * behind it shifts down one index. Pairing the two frames by index would then interpolate the
+ * surviving projectile from the dead one's last position, smearing it across the screen for a
+ * frame. Pairing by slot keeps each projectile matched to itself, and a projectile that spawned
+ * this frame simply has no previous record and is drawn where it is.
+ */
+export function prevBySlot<T extends { slot: number }>(prev: readonly T[], slot: number): T | undefined {
+  for (let i = 0; i < prev.length; i++) if (prev[i]!.slot === slot) return prev[i];
+  return undefined;
+}

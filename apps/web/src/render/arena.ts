@@ -6,7 +6,7 @@ import {
 } from '@gamep2p/sim';
 import { clampStage, STAGES, stageRng, type StageDef } from './stages.js';
 import { buildFor, mixPose, poseFor, poseInputFromState, type Build, type Pose, type Pt } from './pose.js';
-import { alphaFor, lerpPos, SIM_MS, SNAP_DIST } from './interp.js';
+import { alphaFor, lerpPos, prevBySlot, SIM_MS, SNAP_DIST } from './interp.js';
 import { slowmoActive, slowmoHeld, spanMs } from './slowmo.js';
 import { carryOver } from './pacer.js';
 import { approach, cameraTarget, MIN_ZOOM } from './camera.js';
@@ -36,7 +36,7 @@ interface FighterStyle {
   /** Active-frames hitbox of the current move, for the strike glow, or null. */
   strike: { x: number; y: number; w: number; h: number; kick: boolean; base: number } | null;
 }
-interface ProjDraw { x: number; y: number; color: number }
+interface ProjDraw { /** Sim projectile slot, the identity that pairs this frame's record with the previous one. */ slot: number; x: number; y: number; color: number }
 
 /** Pixi renderer for the fight. Reads a state snapshot each frame; owns only cosmetic state. */
 export class Arena {
@@ -251,7 +251,7 @@ export class Arena {
     for (let i = 0; i < MAX_PROJ; i++) {
       const b = PROJ_BASE + i * PROJ_SIZE;
       if (!s[b + PR_ACTIVE]) continue;
-      proj.push({ x: s[b + PR_X]! / 64, y: FLOOR - s[b + PR_Y]! / 64, color: s[b + PR_OWNER] === 0 ? P1 : P2 });
+      proj.push({ slot: i, x: s[b + PR_X]! / 64, y: FLOOR - s[b + PR_Y]! / 64, color: s[b + PR_OWNER] === 0 ? P1 : P2 });
     }
     this.curProj = proj;
     this.prevPos = this.seenFrame ? this.curPos : [{ ...this.curPos[0] }, { ...this.curPos[1] }];
@@ -473,7 +473,7 @@ export class Arena {
     this.projectiles.clear();
     for (let i = 0; i < this.curProj.length; i++) {
       const cur = this.curProj[i]!;
-      const prev = this.prevProj[i] ?? cur;
+      const prev = prevBySlot(this.prevProj, cur.slot) ?? cur;
       const { x, y } = lerpPos(prev.x, prev.y, cur.x, cur.y, a);
       this.projectiles.circle(x, y, 18).fill({ color: cur.color, alpha: 0.35 });
       this.projectiles.circle(x, y, 10).fill({ color: 0xffffff });
