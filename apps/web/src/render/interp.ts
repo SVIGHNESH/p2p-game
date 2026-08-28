@@ -30,13 +30,14 @@ export const ALPHA_SLACK = 0.25;
 
 /**
  * Fraction of the way from the previous snapshot to the current one, clamped to
- * [-ALPHA_SLACK, 1 + ALPHA_SLACK]. Values outside [0, 1] extrapolate along the same segment (see
+ * [-ALPHA_SLACK, 1 + ALPHA_SLACK], where `spanMs` is the wall-clock length of the current
+ * segment (two sim frames during KO slow-motion, see slowmo.ts). Values outside [0, 1] extrapolate along the same segment (see
  * pacer.ts): a negative alpha is still finishing the segment before last, an alpha above 1 is
  * running slightly ahead of a snapshot that has not arrived yet.
  */
-export function alphaFor(elapsedMs: number): number {
-  if (!Number.isFinite(elapsedMs)) return 0;
-  const a = elapsedMs / SIM_MS;
+export function alphaFor(elapsedMs: number, spanMs: number = SIM_MS): number {
+  if (!Number.isFinite(elapsedMs) || !Number.isFinite(spanMs) || spanMs <= 0) return 0;
+  const a = elapsedMs / spanMs;
   if (a < -ALPHA_SLACK) return -ALPHA_SLACK;
   return a > 1 + ALPHA_SLACK ? 1 + ALPHA_SLACK : a;
 }

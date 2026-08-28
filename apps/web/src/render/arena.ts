@@ -1,11 +1,13 @@
 import { Application, Container, Graphics, Text, TextStyle } from 'pixi.js';
 import {
   activeHitbox, hurtbox, MAX_PROJ, P_FACING, P_STATE, P_X, P_Y,
-  PR_ACTIVE, PR_X, PR_Y, PR_OWNER, PROJ_BASE, PROJ_SIZE, S_HITSTOP, S_PHASE, S_SUDDEN, pbase, type Character, type SimEvent,
+  KO_SLOWMO_FRAMES, PR_ACTIVE, PR_X, PR_Y, PR_OWNER, PROJ_BASE, PROJ_SIZE, S_HITSTOP, S_KO_SLOWMO, S_PHASE,
+  S_PHASE_T, S_SUDDEN, pbase, type Character, type SimEvent,
 } from '@gamep2p/sim';
 import { clampStage, STAGES, stageRng, type StageDef } from './stages.js';
 import { buildFor, mixPose, poseFor, poseInputFromState, type Build, type Pose, type Pt } from './pose.js';
-import { alphaFor, lerpPos, SNAP_DIST } from './interp.js';
+import { alphaFor, lerpPos, SIM_MS, SNAP_DIST } from './interp.js';
+import { slowmoActive, slowmoHeld, spanMs } from './slowmo.js';
 import { carryOver } from './pacer.js';
 import { approach, cameraTarget, MIN_ZOOM } from './camera.js';
 import { shakeAdd, shakeInit, shakeStep } from './shake.js';
@@ -91,6 +93,8 @@ export class Arena {
   private prevCam = VIEW_W / 2;
   private prevZoom = MIN_ZOOM;
   private simElapsed = 0;
+  /** Wall-clock length of the segment being interpolated; two sim frames during KO slow-mo. */
+  private span = SIM_MS;
   private seenFrame = false;
   showBoxes = false;
   private chars: [Character, Character] | null = null;
@@ -216,6 +220,15 @@ export class Arena {
   render(s: Int32Array, events: SimEvent[]): void {
     if (!this.chars) return;
     for (const e of events) this.onEvent(e, s);
+    // KO slow-motion: the sim posts the frames it skipped unchanged. Taking one as a new segment
+    // would freeze the drawn fall for a frame and then jump it; ignoring it lets the running
+    // segment keep playing across the two sim frames it really lasts (see slowmo.ts).
+    const slow = slowmoActive(s[S_PHASE]!, s[S_KO_SLOWMO]!, s[S_PHASE_T]!, KO_SLOWMO_FRAMES);
+    if (this.seenFrame && slowmoHeld(s[S_PHASE]!, s[S_KO_SLOWMO]!, s[S_PHASE_T]!, KO_SLOWMO_FRAMES)) {
+      this.lastFrame = s[0]!;
+      return;
+    }
+    this.span = spanMs(slow);
     // Camera pans to the midpoint of the fighters and pushes in when they close the gap.
     // The zoom eases slower than the pan so trading pokes does not pump the view.
     const target = cameraTarget(s[pbase(0) + P_X]! / 64, s[pbase(1) + P_X]! / 64, VIEW_W);
@@ -255,7 +268,7 @@ export class Arena {
     // accumulator before the next present, so painting from the sim message would only build a
     // figure that is overwritten before anyone sees it - one wasted repaint of both fighters per
     // sim frame, i.e. 60 a second on top of the display-rate ones that are actually shown.
-    this.simElapsed = carryOver(this.simElapsed);
+    this.simElapsed = carryOver(this.simElapsed, this.span);
     this.hitstop = s[S_HITSTOP]! > 0;
     // Phase transitions drive the intro banner; the sim's round_start fires at pre-round start.
     const phase = s[S_PHASE]!;
@@ -521,7 +534,7 @@ export class Arena {
     }
     if (this.seenFrame) {
       this.simElapsed += this.app.ticker.deltaMS;
-      this.interpolate(alphaFor(this.simElapsed));
+      this.interpolate(alphaFor(this.simElapsed, this.span));
     }
     // Sparks
     this.fx.clear();

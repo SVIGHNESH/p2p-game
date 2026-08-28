@@ -29,8 +29,8 @@ export const MAX_CARRY_MS = SIM_MS * ALPHA_SLACK;
  * Accumulator value to start the next interpolation interval with, given the time elapsed within
  * the previous one when the new snapshot arrived. Zero means "start exactly at the older snapshot".
  */
-export function carryOver(elapsedMs: number): number {
-  if (!Number.isFinite(elapsedMs)) return 0;
-  const err = elapsedMs - SIM_MS;
+export function carryOver(elapsedMs: number, spanMs: number = SIM_MS): number {
+  if (!Number.isFinite(elapsedMs) || !Number.isFinite(spanMs) || spanMs <= 0) return 0;
+  const err = elapsedMs - spanMs;
   return err > MAX_CARRY_MS || err < -MAX_CARRY_MS ? 0 : err;
 }
