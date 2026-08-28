@@ -9,6 +9,7 @@ import { alphaFor, lerpPos, SNAP_DIST } from './interp.js';
 import { carryOver } from './pacer.js';
 import { approach, cameraTarget, MIN_ZOOM } from './camera.js';
 import { shakeAdd, shakeInit, shakeStep } from './shake.js';
+import { drawnTurn, turnStep } from './turn.js';
 import { flashScale, reducedMotion, shakeScale } from '../ui/motion.js';
 import { clampDelta, stepBannerScale, stepFlash, stepSparks, type Spark } from './fx.js';
 
@@ -60,6 +61,14 @@ export class Arena {
   private punch = 1;
   /** Set on a round reset so the camera jumps to its new framing instead of sliding to it. */
   private snapCam = false;
+  /**
+   * Drawn horizontal scale per fighter, walked between -1 and +1 so a cross-over turns the figure
+   * instead of mirroring it in one frame (see turn.ts). `facing` is the sim's value it heads for.
+   */
+  private turn: [number, number] = [1, -1];
+  private facing: [number, number] = [1, -1];
+  /** Set on a round reset: both fighters are back on their marks, so the turn is not animated. */
+  private snapTurn = true;
   private flash = 0;
   private lastFrame = -1;
   private lastPhase = -1;
@@ -230,6 +239,7 @@ export class Arena {
     this.curPos = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
     this.curPose = [null, null];
     for (let p = 0 as 0 | 1; p < 2; p = (p + 1) as 0 | 1) this.drawFighter(s, p);
+    this.snapTurn = false;
     if (!this.seenFrame) { this.prevPos = [{ ...this.curPos[0] }, { ...this.curPos[1] }]; this.prevPose = this.curPose; this.prevCam = this.camX; this.prevZoom = this.camZoom; this.prevProj = this.curProj; }
     this.seenFrame = true;
     // Keep any overshoot from the interval just finished so jittered `frame` messages do not
@@ -272,7 +282,9 @@ export class Arena {
       inBlock,
       strike: mv ? { ...mv.hitbox, kick: mv.cmd === 'LK' || mv.cmd === 'RK' || mv.cmd === 'LK+RK', base } : null,
     };
-    this.fighters[p]!.scale.x = facing;
+    const dir = facing >= 0 ? 1 : -1;
+    this.facing[p] = dir;
+    if (this.snapTurn) this.turn[p] = dir;
 
     // Boxes live in the fighter's own space so they ride the same interpolated position.
     const bx = this.boxes[p]!;
@@ -360,6 +372,7 @@ export class Arena {
       case 'round_start':
         // Both fighters teleport back to their start marks, so ease-in would read as a lurch.
         this.snapCam = true;
+        this.snapTurn = true;
         this.showBanner(s[S_SUDDEN] ? 'FINAL' : `ROUND ${e.data + 1}`, 95);
         break;
       case 'round_end':
@@ -387,6 +400,7 @@ export class Arena {
       const cur = this.curPos[p]!;
       const { x, y } = lerpPos(prev.x, prev.y, cur.x, cur.y, a);
       this.fighters[p]!.position.set(x, y);
+      this.fighters[p]!.scale.x = drawnTurn(this.turn[p]!, this.facing[p]!);
       this.boxes[p]!.position.set(x, y);
       const curPose = this.curPose[p];
       if (!curPose || !this.style[p]) continue;
@@ -450,6 +464,10 @@ export class Arena {
     const k = shakeScale(reducedMotion());
     this.shakeX = off.x * k;
     this.shakeY = off.y * k;
+    // The facing turn runs on wall-clock time like the shake, and is instant under reduced motion.
+    for (let p = 0 as 0 | 1; p < 2; p = (p + 1) as 0 | 1) {
+      this.turn[p] = reducedMotion() ? this.facing[p]! : turnStep(this.turn[p]!, this.facing[p]!, this.app.ticker.deltaMS);
+    }
     if (this.seenFrame) {
       this.simElapsed += this.app.ticker.deltaMS;
       this.interpolate(alphaFor(this.simElapsed));
