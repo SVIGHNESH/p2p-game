@@ -54,6 +54,7 @@ export const P_DIR_HIST2 = 27;
 export const P_TECH_BUF = 28; // frames left in which a recent LP/RP press still counts as a throw tech
 export const P_DASH_BUF = 29; // buffered double-tap dash direction (1 fwd, -1 back, 0 none)
 export const P_DASH_BUF_T = 30; // frames left to consume the buffered dash
+export const P_JUMP_BUF = 31; // frames left to consume a buffered up-press (jump)
 export const PLAYER_SIZE = 32;
 
 export const P1_BASE = GLOBAL_SIZE;

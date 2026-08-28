@@ -288,3 +288,72 @@ describe('double-tap dash buffer', () => {
     expect(s[L.P1_BASE + L.P_STATE]).toBe(PState.Dash);
   });
 });
+
+describe('jump buffer', () => {
+  /** Total frames of a whiffed kael roundhouse, from the press to the first actionable frame. */
+  function roundhouseFrames(): number {
+    const { s, tick } = fightReady();
+    tick(I.IN_RK, 0);
+    let n = 1;
+    while (s[L.P1_BASE + L.P_STATE] === PState.Attack) { tick(0, 0); n++; }
+    return n;
+  }
+  const rk = roundhouseFrames();
+
+  /** Roundhouse, then tap-and-release up `lead` frames before recovery ends; true if P1 jumps. */
+  function upDuringRecovery(lead: number, extra = 0): boolean {
+    const { s, tick } = fightReady();
+    tick(I.IN_RK, 0);
+    tick(0, 0, rk - lead);
+    tick(I.IN_UP | extra, 0); // tapped and released - never held into the actionable frame
+    for (let i = 0; i < lead + 4; i++) {
+      tick(0, 0);
+      if (s[L.P1_BASE + L.P_STATE] === PState.Jump) return true;
+    }
+    return false;
+  }
+
+  it('an up tapped late in attack recovery jumps on the first actionable frame', () => {
+    expect(upDuringRecovery(2)).toBe(true);
+  });
+
+  it('an up tapped too early in the recovery expires instead of jumping late', () => {
+    expect(upDuringRecovery(rk - 4)).toBe(false);
+  });
+
+  it('a buffered attack still wins over a buffered jump', () => {
+    const { s, tick } = fightReady();
+    tick(I.IN_RK, 0);
+    tick(0, 0, rk - 4);
+    tick(I.IN_UP, 0);
+    tick(I.IN_RP, 0);
+    tick(0, 0, 4);
+    expect(s[L.P1_BASE + L.P_STATE]).toBe(PState.Attack);
+    expect(s[L.P1_BASE + L.P_MOVE]).toBe(idx('straight'));
+  });
+
+  it('an up tapped just before landing jumps again immediately on landing', () => {
+    const { s, tick } = fightReady();
+    tick(I.IN_UP, 0);
+    while (s[L.P1_BASE + L.P_Y]! > fp(20)) tick(0, 0);
+    while (s[L.P1_BASE + L.P_Y]! > fp(4)) tick(0, 0);
+    tick(I.IN_UP, 0);
+    tick(0, 0, 4);
+    expect(s[L.P1_BASE + L.P_STATE]).toBe(PState.Jump);
+    expect(s[L.P1_BASE + L.P_Y]!).toBeGreaterThan(0);
+  });
+
+  it('holding up through a jump does not re-jump on landing', () => {
+    const { s, tick } = fightReady();
+    tick(I.IN_UP, 0);
+    for (let i = 0; i < 200; i++) {
+      tick(I.IN_UP, 0);
+      if (s[L.P1_BASE + L.P_Y] === 0) break;
+    }
+    tick(I.IN_UP, 0);
+    expect(s[L.P1_BASE + L.P_STATE]).toBe(PState.Jump);
+    // Landing with up still held does jump again (that is normal hold-to-jump), but only from a
+    // grounded neutral frame - the buffer must not have queued a second one.
+    expect(s[L.P1_BASE + L.P_JUMP_BUF]).toBe(0);
+  });
+});

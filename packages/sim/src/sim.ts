@@ -318,6 +318,11 @@ function updatePlayer(s: Int32Array, p: 0 | 1, input: number, chars: Chars, ev: 
   // is remembered and consumed on the first actionable frame instead of being thrown away.
   trackDashTaps(s, b, input, facing);
 
+  // Jump buffering: a fresh up-press in any state is remembered, so an up tapped and released during
+  // recovery, blockstun or landing still jumps on the first actionable frame.
+  if ((relDir(input & ~s[b + L.P_PREV_IN]!, facing) & 8) !== 0) s[b + L.P_JUMP_BUF] = C.INPUT_BUFFER;
+  else if (s[b + L.P_JUMP_BUF]! > 0) s[b + L.P_JUMP_BUF] = s[b + L.P_JUMP_BUF]! - 1;
+
   // Throw-tech leniency: a fresh punch press stays valid for a few frames, so a punch thrown out
   // just before being grabbed still techs even though the button is held by the time Thrown starts.
   if ((input & ~s[b + L.P_PREV_IN]!) & (I.IN_LP | I.IN_RP)) s[b + L.P_TECH_BUF] = C.TECH_BUFFER;
@@ -508,7 +513,8 @@ function updatePlayer(s: Int32Array, p: 0 | 1, input: number, chars: Chars, ev: 
     }
   }
 
-  if (up) {
+  if (up || s[b + L.P_JUMP_BUF]! > 0) {
+    s[b + L.P_JUMP_BUF] = 0;
     s[b + L.P_STATE] = PState.Jump; s[b + L.P_STATE_T] = 0; s[b + L.P_CROUCH] = 0;
     s[b + L.P_VY] = fp(ch.jumpVel);
     s[b + L.P_VX] = fwd ? imul(facing, fp(ch.jumpFwd)) : back ? imul(-facing, fp(ch.jumpFwd)) : 0;
