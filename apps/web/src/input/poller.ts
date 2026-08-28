@@ -47,10 +47,13 @@ export class InputPoller {
       onEdge?.();
     };
     const up = (e: KeyboardEvent) => { if (this.held.delete(e.code)) onEdge?.(); };
-    const blur = () => { this.held.clear(); this.tapped.clear(); };
+    const blur = () => { if (this.releaseAll()) onEdge?.(); };
+    const doc = (target as Window).document as Document | undefined;
+    const hide = () => { if (doc?.hidden) blur(); };
     target.addEventListener('keydown', down);
     target.addEventListener('keyup', up);
     target.addEventListener('blur', blur);
+    doc?.addEventListener('visibilitychange', hide);
     // Pads have no events, so they get their own sub-frame poll (see PAD_POLL_MS).
     const timer = padsAvailable()
       ? setInterval(() => { if (this.pollPads()) onEdge?.(); }, PAD_POLL_MS)
@@ -60,7 +63,29 @@ export class InputPoller {
       target.removeEventListener('keydown', down);
       target.removeEventListener('keyup', up);
       target.removeEventListener('blur', blur);
+      doc?.removeEventListener('visibilitychange', hide);
     };
+  }
+
+  /**
+   * Drop every held key and pad button, as if the player let go of everything.
+   *
+   * Called when the window loses focus or the tab is hidden. Without it the sim keeps reading the
+   * last mask that was sent: the browser delivers no keyup for a key that was down when focus left,
+   * and a hidden tab gets no animation frames, so a held direction or button would be repeated for
+   * the entire time the player is away (walking into the corner, or mashing an attack, in an online
+   * match that cannot pause). Returns true when something was actually released, so the caller can
+   * flush the cleared mask immediately.
+   */
+  releaseAll(): boolean {
+    const any = this.held.size > 0 || this.tapped.size > 0
+      || this.padPrev.some((m) => m !== 0) || this.padLive.some((m) => m !== 0) || this.padPending.some((m) => m !== 0);
+    this.held.clear();
+    this.tapped.clear();
+    this.padPrev = [0, 0];
+    this.padLive = [0, 0];
+    this.padPending = [0, 0];
+    return any;
   }
 
   private isBound(code: string): boolean {

@@ -202,6 +202,9 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
   While a match runs, `InputPoller.attach` polls both pads every `PAD_POLL_MS` (4 ms) instead of only at sample time.
   A pad has no events, so before this the keyboard flushed a press to the Worker the instant it arrived while an identical pad press waited up to a full display frame, and a press that began and ended inside one frame was never seen at all.
   The poll flushes the new mask on any change and latches pad attack rising edges (`LATCH_MASK` only, same rule as the keyboard) until the next `sample()`, so pads and keys now have the same latency and the same sub-frame tap guarantee.
+  Losing focus (window `blur`, or a `visibilitychange` that hides the document) calls `InputPoller.releaseAll()`, which clears the held keys, the latched taps and all three pad masks, then flushes the now-empty mask on the same edge path as a keyup.
+  The browser delivers no keyup for a key that was down when focus left and a hidden tab gets no animation frames, so without this the sim kept reading the last mask sent for the whole time the player was away - holding forward into the corner, or repeating an attack, in an online match that cannot auto-pause.
+  A held pad button re-arms on the next 4 ms poll once focus returns, so the release is momentary rather than sticky.
 - Bindings are stored in `localStorage` key `gamep2p.bindings.v1` as `[Bindings, Bindings]` of key codes; unknown keys fall back to defaults.
 - Worker loop: a 4 ms `setInterval` checks `performance.now()` against a fixed 16.67 ms schedule and steps at most 4 frames per wake, resyncing the schedule if it falls further behind, so timer drift never changes sim speed.
   Each stepped frame posts a copy of the state (`Int32Array.slice()`, transferred) plus that frame's events.

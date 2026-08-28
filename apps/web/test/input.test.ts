@@ -87,12 +87,16 @@ describe('gamepad menu auto-repeat', () => {
 
 describe('poller edge flush', () => {
   /** Minimal Window stand-in: enough of addEventListener/removeEventListener to drive attach(). */
-  function fakeWindow() {
+  function fakeWindow(doc?: unknown) {
     const ls: Record<string, Array<(e: never) => void>> = {};
+    const add = (t: string, f: (e: never) => void) => { (ls[t] ??= []).push(f); };
+    const remove = (t: string, f: (e: never) => void) => { ls[t] = (ls[t] ?? []).filter((g) => g !== f); };
+    if (doc) Object.assign(doc as object, { addEventListener: add, removeEventListener: remove });
     return {
       target: {
-        addEventListener: (t: string, f: (e: never) => void) => { (ls[t] ??= []).push(f); },
-        removeEventListener: (t: string, f: (e: never) => void) => { ls[t] = (ls[t] ?? []).filter((g) => g !== f); },
+        addEventListener: add,
+        removeEventListener: remove,
+        document: doc,
       } as unknown as Window,
       fire: (t: string, e: unknown) => (ls[t] ?? []).forEach((f) => f(e as never)),
       count: (t: string) => (ls[t] ?? []).length,
@@ -123,6 +127,53 @@ describe('poller edge flush', () => {
     w.fire('keydown', { code: DEFAULT_P1.LP, repeat: true, preventDefault: () => {} });
     w.fire('keyup', { code: DEFAULT_P1.RK });
     expect(edges).toBe(0);
+  });
+
+  it('releases everything and flushes a zero mask when the window loses focus', () => {
+    const poller = new InputPoller([DEFAULT_P1, DEFAULT_P2]);
+    const w = fakeWindow();
+    const seen: number[] = [];
+    poller.attach(w.target, () => { seen.push(poller.sample()[0]); });
+
+    w.fire('keydown', { code: DEFAULT_P1.right, repeat: false, preventDefault: () => {} });
+    expect(seen.at(-1)).not.toBe(0);
+    // No keyup arrives for a key that was down when focus left; blur has to stand in for it.
+    w.fire('blur', {});
+    expect(seen.at(-1)).toBe(0);
+    expect(poller.sample()[0]).toBe(0);
+  });
+
+  it('does not flush on a blur with nothing held', () => {
+    const poller = new InputPoller([DEFAULT_P1, DEFAULT_P2]);
+    const w = fakeWindow();
+    let edges = 0;
+    poller.attach(w.target, () => { edges++; });
+    w.fire('blur', {});
+    expect(edges).toBe(0);
+  });
+
+  it('releases on visibilitychange only while the document is hidden', () => {
+    const poller = new InputPoller([DEFAULT_P1, DEFAULT_P2]);
+    const doc = { hidden: false, addEventListener: () => {}, removeEventListener: () => {} };
+    const w = fakeWindow(doc);
+    poller.attach(w.target);
+
+    w.fire('keydown', { code: DEFAULT_P1.right, repeat: false, preventDefault: () => {} });
+    w.fire('visibilitychange', {});
+    expect(poller.sample()[0]).not.toBe(0);
+    doc.hidden = true;
+    w.fire('visibilitychange', {});
+    expect(poller.sample()[0]).toBe(0);
+  });
+
+  it('drops a held pad mask on blur', () => {
+    const poller = new InputPoller([DEFAULT_P1, DEFAULT_P2]);
+    const w = fakeWindow();
+    poller.attach(w.target);
+    poller.pollPads([pad([2]), null]);
+    expect(poller.sample()[0]).toBe(IN_LP);
+    w.fire('blur', {});
+    expect(poller.sample()[0]).toBe(0);
   });
 
   it('works without a callback', () => {
