@@ -12,6 +12,7 @@ import { shakeAdd, shakeInit, shakeStep } from './shake.js';
 import { drawnTurn, turnStep } from './turn.js';
 import { trailAlpha, trailPush, trailStep, trailWorthy, type TrailSample } from './trail.js';
 import { flashScale, reducedMotion, shakeScale } from '../ui/motion.js';
+import { impactStep, impactZoom } from './impact.js';
 import { clampDelta, stepBannerScale, stepFlash, stepSparks, type Spark } from './fx.js';
 
 export const VIEW_W = 1280;
@@ -61,8 +62,10 @@ export class Arena {
   private readonly shake = shakeInit();
   private shakeX = 0;
   private shakeY = 0;
-  /** Hitstop's momentary extra push-in, multiplied into the camera zoom. */
-  private punch = 1;
+  /** Whether the last sim frame was in hitstop; drives the impact push-in (see impact.ts). */
+  private hitstop = false;
+  /** Charge/release energy of that push-in, advanced in wall-clock time on the render ticker. */
+  private punch = 0;
   /** Set on a round reset so the camera jumps to its new framing instead of sliding to it. */
   private snapCam = false;
   /**
@@ -253,7 +256,7 @@ export class Arena {
     // figure that is overwritten before anyone sees it - one wasted repaint of both fighters per
     // sim frame, i.e. 60 a second on top of the display-rate ones that are actually shown.
     this.simElapsed = carryOver(this.simElapsed);
-    this.punch = s[S_HITSTOP]! > 0 ? 1.004 : 1;
+    this.hitstop = s[S_HITSTOP]! > 0;
     // Phase transitions drive the intro banner; the sim's round_start fires at pre-round start.
     const phase = s[S_PHASE]!;
     if (phase === 1 && this.lastPhase === 0) this.showBanner('FIGHT', 45);
@@ -414,6 +417,8 @@ export class Arena {
         this.snapCam = true;
         this.snapTurn = true;
         this.trail = [[], []];
+        this.hitstop = false;
+        this.punch = 0;
         this.showBanner(s[S_SUDDEN] ? 'FINAL' : `ROUND ${e.data + 1}`, 95);
         break;
       case 'round_end':
@@ -469,7 +474,7 @@ export class Arena {
    * line so the ground stays put while the view pushes in, then offset by the current screen shake.
    */
   private applyCamera(camX: number, zoom: number): void {
-    const z = zoom * this.punch;
+    const z = zoom * impactZoom(this.punch, reducedMotion());
     this.world.scale.set(z);
     this.world.pivot.set(camX, FLOOR);
     this.world.position.set(VIEW_W / 2 + this.shakeX, FLOOR + this.shakeY);
@@ -503,6 +508,8 @@ export class Arena {
     const off = shakeStep(this.shake, this.app.ticker.deltaMS);
     // The shake still decays on its own clock when motion is reduced; only the drawn offset is
     // scaled away, so turning the setting back on mid-fight does not release a stored kick.
+    // The impact push-in charges during hitstop and releases after it, on the same wall clock.
+    this.punch = impactStep(this.punch, this.hitstop, this.app.ticker.deltaMS);
     const k = shakeScale(reducedMotion());
     this.shakeX = off.x * k;
     this.shakeY = off.y * k;
