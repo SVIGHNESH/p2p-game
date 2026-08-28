@@ -151,7 +151,7 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
   Difficulty (`CPU_TUNING`) scales the decision hold, the attack cooldown, the throw rate and - on easy only - the chance an incoming attack is blocked at all; `normal` is the tuning the training dummy has always used, and the extra block roll is skipped at 100% so its input stream is unchanged.
   `cpu` (`apps/web/src/worker/cpu.ts`) drives the dummy with a deterministic opponent AI so training doubles as a solo fight: it reads only the snapshot and its own xorshift state (never the sim's RNG), returns a plain input bitmask, and re-decides at most every `REACT_FRAMES` (10) frames so it cannot react faster than a human.
   Its policy is block first (hold away, sometimes crouching, while P1 is in the first 24 frames of an attack, and keep holding away through its own stun so wake-up pressure is guarded), then walk in from beyond `ATTACK_RANGE` (105 px) with occasional jump-ins and spacing resets, then poke or throw once close, rate-limited by an attack cooldown so it never mashes.
-  A combo that empties a bar still KOs and resets the round, and Esc opens the pause menu (QUIT returns to the title).
+  A combo that empties a bar still KOs and resets the round, and Esc opens the pause menu (RESTART replays the fight from the start, QUIT returns to the title).
   Training records no replay, because state edited outside `step()` would not re-run faithfully.
   Frame advantage: after every hit or block the Worker's training wrapper counts, from the connecting frame, when each fighter can act again (not attacking, in stun, down, getting up, throwing or KO'd) and reports `defenderFree - attackerFree` from P1's point of view (positive = P1 recovers first, sign flipped when the dummy attacks in manual).
   A follow-up hit restarts the count so a combo reports the advantage of its last hit; throws are not measured.
@@ -268,7 +268,10 @@ Screens:
    Move list: `F2` toggles a command-list overlay for both fighters in every fight mode (local, training, online, replay); `Esc` closes it first, so a stray Esc with the list open never quits or forfeits.
    Rows come from the sim's character JSON through `src/ui/moveList.ts` (name, arrow notation such as `↓↘→ + LP`, damage, startup, hit level, tags for launcher / knockdown / projectile / `< 25% HP`) plus the universal throw, so the list can never drift from the frame data; specials are gold, the super is red.
    Test hooks: `data-testid=move-list`, `move-list-p1` / `move-list-p2`, and each row carries `data-kind` (normal / special / super / throw).
-   Pause (`src/ui/pause.ts`): `Esc` in a local or training fight opens a PAUSED overlay with RESUME and QUIT instead of dropping the match on the spot.
+   Pause (`src/ui/pause.ts`): `Esc` in a local or training fight opens a PAUSED overlay with RESUME, RESTART and QUIT instead of dropping the match on the spot.
+   The overlay is keyboard- and gamepad-navigable like every other screen: W/S or the arrows move a cursor over the three rows, Enter or the pad's OK button picks one, `Esc`/back always means resume, and the mouse keeps working (hovering moves the cursor).
+   The cursor resets to RESUME each time the menu opens, so a reflexive Enter can never quit or restart the match.
+   RESTART re-runs the fight from frame 0 with the same characters, stage and seed by remounting the match; the Worker, the recorded replay stream and the HUD all start over.
    Pausing posts `{type:'pause'}` to the Worker, which holds `nextTick` at the current time so no sim time accrues and the round clock, the timer and the fighters are all exactly where they were on resume; cosmetics (Pixi ticker, shake decay, sparks) keep running, so the frozen frame is still alive.
    Losing the tab auto-pauses for the same reason - a backgrounded tab throttles the Worker's timer and would otherwise burn the round clock unattended.
    Pause is offline-only: online shares its clock with the peer (`Esc` there is the forfeit confirm) and replay playback has its own Space/step transport, and it is refused once the match is decided so it cannot stall the results hand-off.

@@ -307,6 +307,40 @@ test('Esc pauses a local match, freezing the sim clock, and resume continues it'
   expect(resumed).toBeLessThan(baseline * 1.5);
 });
 
+test('the pause menu is keyboard-navigable and RESTART restarts the fight', async ({ page }) => {
+  await openTitle(page);
+  await startLocal(page, MENU.local);
+  await expectFightStarted(page);
+  const arena = page.getByTestId('arena');
+  const frame = async () => Number(await arena.getAttribute('data-frame'));
+  await page.waitForTimeout(1500);
+  const before = await frame();
+  expect(before).toBeGreaterThan(30);
+  await page.keyboard.press('Escape');
+  const menu = page.getByTestId('pause-menu');
+  await expect(menu).toBeVisible();
+  // Resume is the row under the cursor when the menu opens, so a stray Enter cannot quit.
+  await expect(menu).toHaveAttribute('data-cursor', '0');
+  await page.keyboard.press('ArrowUp');
+  await expect(menu).toHaveAttribute('data-cursor', '2');
+  await page.keyboard.press('ArrowDown');
+  await expect(menu).toHaveAttribute('data-cursor', '0');
+  await page.keyboard.press('KeyS');
+  await expect(menu).toHaveAttribute('data-cursor', '1');
+  await expect(page.getByTestId('pause-restart')).toHaveAttribute('data-focused', 'true');
+  await page.screenshot({ path: 'test-results/pause-menu-nav.png' });
+  await page.keyboard.press('Enter');
+  // Restart closes the menu and hands back a fresh sim: the frame counter starts over.
+  await expect(menu).toHaveCount(0);
+  await expect.poll(frame, { timeout: 5000 }).toBeLessThan(before);
+  // The new match is live and pausable again.
+  await expect.poll(frame, { timeout: 5000 }).toBeGreaterThan(30);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+});
+
 test('training: the CPU dummy fights back', async ({ page }) => {
   await openTitle(page);
   await startLocal(page, MENU.training);

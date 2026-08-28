@@ -13,7 +13,9 @@ import { CHARACTERS } from '../match.js';
 import { ghostInit, ghostStep, type GhostState } from './ghostHp.js';
 import { hudDirty } from './hudDirty.js';
 import { superState, superThreshold } from './superMeter.js';
-import { escapeAction, shouldAutoPause } from './pause.js';
+import { escapeAction, pauseAction, pauseNavForKey, pauseNavForPad, PAUSE_ITEMS, shouldAutoPause, type PauseItem } from './pause.js';
+import { NAV, pollPads } from '../input/padNav.js';
+import { playUi } from '../audio/ui.js';
 import { applyFullscreenFlag, isFullscreen, setFullscreen } from './fullscreen.js';
 import type { CpuDifficulty } from '../worker/cpu.js';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
@@ -28,6 +30,11 @@ export function Fight({ p1, p2, seed, stage, training, cpu, banner, online, repl
   const [stats, setStats] = useState<NetStats | null>(null);
   const [confirmQuit, setConfirmQuit] = useState(false);
   const [paused, setPaused] = useState(false);
+  /** Highlighted pause row; the menu is keyboard- and gamepad-navigable like every other screen. */
+  const [pauseCursor, setPauseCursor] = useState(0);
+  const pauseCursorRef = useRef(0);
+  /** Bumped by the pause menu's RESTART row; re-runs the match effect from a clean sim. */
+  const [runId, setRunId] = useState(0);
   const [moveList, setMoveList] = useState(false);
   const [bridged, setBridged] = useState(false);
   const host = useRef<HTMLDivElement>(null);
@@ -49,9 +56,14 @@ export function Fight({ p1, p2, seed, stage, training, cpu, banner, online, repl
   moveListRef.current = moveList;
   /** Set by the effect below so the overlay's buttons drive the same pause path as the Escape key. */
   const pauseRef = useRef<(v: boolean) => void>(() => {});
+  /** Set by the effect below so the overlay's rows and the keyboard share one selection path. */
+  const chooseRef = useRef<(item: PauseItem) => void>(() => {});
 
   useEffect(() => {
     const el = host.current!;
+    ended.current = false;
+    hudRef.current = null;
+    ghost.current = [ghostInit(1), ghostInit(1)];
     const arena = new Arena();
     // Rollback-safe SFX: dedupes by (frame,type,player) so re-simulated frames never replay a sound.
     const sfx = new Sfx(sfxGain(loadSfxVolume()));
@@ -155,12 +167,37 @@ export function Fight({ p1, p2, seed, stage, training, cpu, banner, online, repl
       if (pausedRef.current === v) return;
       pausedRef.current = v;
       setPaused(v);
+      if (v) { pauseCursorRef.current = 0; setPauseCursor(0); }
       if (match instanceof LocalMatch) match.setPaused(v);
     };
     pauseRef.current = setPause;
+    const choose = (item: PauseItem) => {
+      if (item === 'resume') { playUi('back'); return setPause(false); }
+      if (item === 'quit') { playUi('back'); return onQuit(); }
+      playUi('confirm');
+      setPause(false);
+      setRunId((n) => n + 1);
+    };
+    chooseRef.current = choose;
+    // Gamepad drives the same rows; the poller only fires while the menu is up.
+    const stopPads = pollPads((pads) => {
+      if (!pausedRef.current) return;
+      const mask = pads.reduce((a, b) => a | b, 0);
+      const nav = pauseNavForPad(mask, NAV);
+      if (nav) applyNav(nav);
+    });
+    const applyNav = (nav: 'up' | 'down' | 'ok' | 'back') => {
+      const act = pauseAction(nav, pauseCursorRef.current);
+      if (act.kind === 'move') { playUi('move'); pauseCursorRef.current = act.cursor; setPauseCursor(act.cursor); return; }
+      choose(act.item);
+    };
     const onVisibility = () => { if (shouldAutoPause({ online: !!online, replay: !!replay, ended: ended.current }, document.hidden)) setPause(true); };
     document.addEventListener('visibilitychange', onVisibility);
     const onKey = (e: KeyboardEvent) => {
+      if (pausedRef.current) {
+        const nav = pauseNavForKey(e.code);
+        if (nav) { e.preventDefault(); applyNav(nav); return; }
+      }
       if (replay && match instanceof ReplayMatch) {
         const pb = playbackRef.current;
         if (e.code === 'Space') { e.preventDefault(); return setPb({ ...pb, paused: !pb.paused }); }
@@ -221,13 +258,14 @@ export function Fight({ p1, p2, seed, stage, training, cpu, banner, online, repl
       window.removeEventListener('resize', fit);
       window.removeEventListener('keydown', onKey);
       document.removeEventListener('visibilitychange', onVisibility);
+      stopPads();
       if (endTimer) clearTimeout(endTimer);
       if (el.dataset['inputTimer']) clearInterval(Number(el.dataset['inputTimer']));
       match?.stop();
       sfx.destroy();
       if (match) arena.destroy();
     };
-  }, [p1, p2, seed, stage, training, cpu, online, replay, onEnd, onQuit]);
+  }, [p1, p2, seed, stage, training, cpu, online, replay, onEnd, onQuit, runId]);
 
   return (
     <div className="flex h-full w-full items-center justify-center bg-black">
@@ -252,14 +290,23 @@ export function Fight({ p1, p2, seed, stage, training, cpu, banner, online, repl
           </div>
         )}
         {paused && (
-          <div data-testid="pause-menu" className="absolute inset-0 flex items-center justify-center bg-black/70">
+          <div data-testid="pause-menu" data-cursor={pauseCursor} className="absolute inset-0 flex items-center justify-center bg-black/70">
             <div className="border-2 border-gold bg-ink-2 px-12 py-8 text-center">
               <div className="display text-5xl text-white">PAUSED</div>
               <div className="mt-1 text-xs uppercase tracking-widest text-mist">The match clock is stopped</div>
-              <div className="mt-6 flex justify-center gap-4">
-                <button data-testid="pause-resume" onClick={() => pauseRef.current(false)} className="display border border-gold px-6 py-1 text-2xl text-gold hover:bg-gold hover:text-ink">RESUME</button>
-                <button data-testid="pause-quit" onClick={onQuit} className="display border border-white/30 px-6 py-1 text-2xl text-white hover:border-p1 hover:text-p1">QUIT</button>
+              <div className="mt-6 flex flex-col items-stretch gap-2">
+                {PAUSE_ITEMS.map((item, i) => (
+                  <button
+                    key={item}
+                    data-testid={`pause-${item}`}
+                    data-focused={i === pauseCursor}
+                    onMouseEnter={() => { pauseCursorRef.current = i; setPauseCursor(i); }}
+                    onClick={() => chooseRef.current(item)}
+                    className={`display border px-10 py-1 text-2xl uppercase transition-colors ${i === pauseCursor ? 'border-gold bg-gold text-ink' : 'border-white/30 text-white hover:border-gold hover:text-gold'}`}
+                  >{item === 'restart' ? 'Restart' : item}</button>
+                ))}
               </div>
+              <div className="mt-4 text-[10px] uppercase tracking-widest text-mist/60"><kbd>W</kbd>/<kbd>S</kbd> move <kbd>Enter</kbd> select <kbd>Esc</kbd> resume</div>
             </div>
           </div>
         )}
