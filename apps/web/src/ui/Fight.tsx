@@ -12,6 +12,7 @@ import { moveRows, type MoveRow } from './moveList.js';
 import { CHARACTERS } from '../match.js';
 import { ghostInit, ghostStep, type GhostState } from './ghostHp.js';
 import { hudDirty } from './hudDirty.js';
+import { statsInit, statsStep, type MatchTally } from './matchStats.js';
 import { superState, superThreshold } from './superMeter.js';
 import { escapeAction, pauseAction, pauseNavForKey, pauseNavForPad, PAUSE_ITEMS, shouldAutoPause, type PauseItem } from './pause.js';
 import { NAV, pollPads } from '../input/padNav.js';
@@ -20,7 +21,7 @@ import { applyFullscreenFlag, isFullscreen, setFullscreen } from './fullscreen.j
 import type { CpuDifficulty } from '../worker/cpu.js';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
 
-interface Props { p1: CharacterId; p2: CharacterId; seed: number; /** Cosmetic stage index (see render/stages.ts). */ stage: number; training: boolean; /** Versus CPU: the worker drives P2 at this difficulty. */ cpu?: CpuDifficulty | undefined; /** Arcade progress line under the timer, e.g. "Arcade - fight 2 / 3". */ banner?: string | null; online?: OnlineStart; /** Playback of a recorded stream instead of a live match. */ replay?: Replay; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
+interface Props { p1: CharacterId; p2: CharacterId; seed: number; /** Cosmetic stage index (see render/stages.ts). */ stage: number; training: boolean; /** Versus CPU: the worker drives P2 at this difficulty. */ cpu?: CpuDifficulty | undefined; /** Arcade progress line under the timer, e.g. "Arcade - fight 2 / 3". */ banner?: string | null; online?: OnlineStart; /** Playback of a recorded stream instead of a live match. */ replay?: Replay; onEnd: (winner: number, replay: Replay | null, reason?: string, tally?: MatchTally) => void; onQuit: () => void }
 
 const PHASE_MATCH_END = 3;
 /** Shift+Left/Right seek distance during playback (5 s). */
@@ -48,6 +49,8 @@ export function Fight({ p1, p2, seed, stage, training, cpu, banner, online, repl
   const ended = useRef(false);
   const forfeitRef = useRef<() => void>(() => {});
   const hudRef = useRef<HudState | null>(null);
+  /** Post-match tally folded from every HUD frame (see matchStats.ts). */
+  const tally = useRef<MatchTally>(statsInit());
   /** Lagging chip-damage bar values, advanced at frame time (see ghostHp.ts). */
   const ghost = useRef<[GhostState, GhostState]>([ghostInit(1), ghostInit(1)]);
   const [playback, setPlayback] = useState<PlaybackState>({ paused: false, speed: 1 });
@@ -63,6 +66,7 @@ export function Fight({ p1, p2, seed, stage, training, cpu, banner, online, repl
     const el = host.current!;
     ended.current = false;
     hudRef.current = null;
+    tally.current = statsInit();
     ghost.current = [ghostInit(1), ghostInit(1)];
     const arena = new Arena();
     // Rollback-safe SFX: dedupes by (frame,type,player) so re-simulated frames never replay a sound.
@@ -88,8 +92,8 @@ export function Fight({ p1, p2, seed, stage, training, cpu, banner, online, repl
       // Grab the replay before the worker is terminated on unmount; never block the exit on it.
       const end = (winner: number, reason?: string) => {
         const timeout = new Promise<null>((r) => setTimeout(() => r(null), 500));
-        if (replay) { onEnd(winner, null, reason); return; }
-        Promise.race([match?.replay() ?? null, timeout]).then((replay) => { if (alive) onEnd(winner, replay, reason); });
+        if (replay) { onEnd(winner, null, reason, tally.current); return; }
+        Promise.race([match?.replay() ?? null, timeout]).then((replay) => { if (alive) onEnd(winner, replay, reason, tally.current); });
       };
       const handlers = {
         onFrame(state: Int32Array, events: Parameters<Arena['render']>[1]) {
@@ -97,6 +101,9 @@ export function Fight({ p1, p2, seed, stage, training, cpu, banner, online, repl
           sfx.play(events);
           el.dataset['sfxPlayed'] = String(sfx.played);
           const h = hudFrom(state);
+          // Frozen once the match is decided: the sim keeps stepping through the KO hold and past
+          // the end of a replay stream, and those frames are not part of the match.
+          if (!ended.current) tally.current = statsStep(tally.current, h);
           // Test hook: the sim's own frame counter, so a frozen clock is observable from the DOM.
           el.dataset['frame'] = String(h.frame);
           const now = performance.now();

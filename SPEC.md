@@ -277,6 +277,10 @@ Screens:
    Pause is offline-only: online shares its clock with the peer (`Esc` there is the forfeit confirm) and replay playback has its own Space/step transport, and it is refused once the match is decided so it cannot stall the results hand-off.
    Test hooks: `data-testid=pause-menu` / `pause-resume` / `pause-quit`, and the arena host's `data-frame` (the sim's own frame counter) which must not move while paused.
 7. **Results** - winner / Desync state, rematch vote (both accept; status line shows the peer's vote), download replay (local and online), back to title.
+   Under the winner's name sits the match summary (`src/ui/matchStats.ts`, `src/ui/MatchSummary.tsx`): how long the match ran, and rounds won, damage dealt and longest combo for each side.
+   The tally is folded from the HUD snapshots the fight already produces - damage is read as a drop in the victim's health credited to the other side, so a round reset's refill is not credit - which is why it needs nothing from the sim and works the same for local, versus CPU, arcade, online and replay playback.
+   It freezes the moment the match is decided, so the KO hold and the frames the sim keeps stepping after a replay stream runs out are not counted.
+   Test hooks: `data-testid=match-summary` with `data-duration` (sim frames), and one `tally-rounds` / `tally-damage` / `tally-best` row per statistic carrying `data-side` values.
 8. **Settings** - controls, input delay, audio, music, show hitboxes, resolution scale, motion, fullscreen.
    Settings is keyboard- and gamepad-navigable like every other screen: `apps/web/src/ui/settingsNav.ts` is the pure cursor model - one flat row list (the eight rebindable actions, then the seven option rows), wrapping vertical movement, and `settingsEdit` mapping a navigation press to the edit it performs.
    W/S or up/down move the cursor and scroll the focused row into view; on a binding row A/D switch player column and Enter starts the rebind (the next key is captured, Esc cancels); on an option row A/D adjust the value, Enter raises it and the hitbox and fullscreen switches toggle on any of them.

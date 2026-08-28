@@ -3,18 +3,19 @@ import { decode, encode, MsgType } from '@gamep2p/protocol';
 import { Results } from './Results.js';
 import { loadInputDelay } from '../prefs.js';
 import type { OnlineStart } from './Lobby.js';
+import type { MatchTally } from './matchStats.js';
 
 /** Match-end reasons after which both peers are still connected (Fight.tsx). */
 const FORFEIT_REASONS = new Set(['you forfeited', 'opponent forfeited']);
 
-interface Props { winner: number; start: OnlineStart; reason: string | null; download: (() => void) | null; rematch: (seed: number, inputDelay: number) => void; back: () => void }
+interface Props { winner: number; start: OnlineStart; reason: string | null; download: (() => void) | null; rematch: (seed: number, inputDelay: number) => void; back: () => void; tally?: MatchTally | null }
 
 /**
  * Online results: a rematch vote over the still-open DataChannel. Each side resends REMATCH every
  * 300 ms until it sees the peer's; P1 then sends START (new seed) five times and both go straight
  * back into the fight with the same characters. Leaving sends BYE so the peer stops waiting.
  */
-export function OnlineResults({ winner, start, reason, download, rematch, back }: Props) {
+export function OnlineResults({ winner, start, reason, download, rematch, back, tally }: Props) {
   const { link, local } = start;
   // A forfeit ends the match with the connection intact, so a rematch is still possible; every other
   // reason (opponent left / disconnected / desync) means the peer is gone.
@@ -80,7 +81,7 @@ export function OnlineResults({ winner, start, reason, download, rematch, back }
 
   return (
     <Results
-      winner={winner} p1={start.p1} p2={start.p2} reason={reason} status={status} download={download}
+      winner={winner} p1={start.p1} p2={start.p2} reason={reason} status={status} download={download} tally={tally}
       rematch={peerLeft ? null : () => setVoted(true)}
       back={leave}
     />

@@ -1,6 +1,8 @@
 import { useCallback } from 'react';
 import { motion } from 'motion/react';
 import { useMenu } from './useMenu.js';
+import { MatchSummary } from './MatchSummary.js';
+import type { MatchTally } from './matchStats.js';
 
 interface Props {
   winner: number; p1: string; p2: string;
@@ -12,9 +14,11 @@ interface Props {
   back: () => void;
   reason?: string | null;
   status?: string | null;
+  /** Post-match tally strip; omitted where no match was played. */
+  tally?: MatchTally | null;
 }
 
-export function Results({ winner, p1, p2, rematch, rematchLabel, download, back, reason, status }: Props) {
+export function Results({ winner, p1, p2, rematch, rematchLabel, download, back, reason, status, tally }: Props) {
   const items: Array<[string, () => void]> = [];
   if (rematch) items.push([rematchLabel ?? 'Rematch', rematch]);
   if (download) items.push(['Download replay', download]);
@@ -30,7 +34,8 @@ export function Results({ winner, p1, p2, rematch, rematchLabel, download, back,
         <div className="text-xs uppercase tracking-[0.5em] text-mist">Winner</div>
         <div className={`display text-[clamp(120px,22vw,300px)] uppercase leading-[0.85] ${color}`}>{name}</div>
         {reason && <div className="mt-2 text-xs uppercase tracking-[0.3em] text-mist">{reason}</div>}
-        <ul className="display mt-12 space-y-2 text-4xl">
+        {tally && <MatchSummary tally={tally} p1={p1} p2={p2} />}
+        <ul className="display mt-10 space-y-2 text-4xl">
           {items.map(([l], i) => (
             <li key={l} className={`menu-item cursor-pointer ${i === index ? 'active' : 'text-white/85'}`} onClick={() => onSelect(i)}>{l}</li>
           ))}

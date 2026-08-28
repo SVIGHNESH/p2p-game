@@ -57,3 +57,35 @@ test('a malformed replay file is rejected with a readable error', async ({ page 
   await expect(page.getByTestId('replay-error')).toContainText(/JSON/i);
   await expect(page.getByText('Local Versus')).toBeVisible();
 });
+
+test('the results screen summarises the match that was just played', async ({ page }) => {
+  // P1 walks into range, then jabs on a cycle so the tally has damage and a combo to report.
+  // The round only goes live after the pre-round hold, so P1 walks for the first half of the
+  // stream and only then jabs; anything shorter never closes the opening gap and lands nothing.
+  const total = 700;
+  const IN_RIGHT = 8, IN_LP = 16;
+  const inputs: number[] = [];
+  for (let f = 0; f < total; f++) inputs.push(f < 320 ? IN_RIGHT : f % 20 === 0 ? IN_LP : 0, 0);
+  const stream = { ...syntheticReplay(0), inputs };
+  await openReplay(page, { name: 'summary.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(stream)) });
+  await expect(page.getByTestId('replay-badge')).toBeVisible();
+  // Run it out at speed; the stream ending hands over to the results screen.
+  await page.keyboard.press('BracketRight');
+  await page.keyboard.press('BracketRight');
+  const summary = page.getByTestId('match-summary');
+  await expect(summary).toBeVisible({ timeout: 20_000 });
+
+  // Duration is the sim's own frame count, so it matches the stream that was played.
+  const frames = Number(await summary.getAttribute('data-duration'));
+  expect(frames).toBeGreaterThan(total - 10);
+  expect(frames).toBeLessThanOrEqual(total);
+
+  // P1 jabs an idle P2 throughout the stream, so only P1 has damage and combo to show.
+  await expect(page.getByTestId('tally-rounds')).toBeVisible();
+  const num = async (row: string, side: 0 | 1) =>
+    Number((await page.getByTestId(row).locator(`[data-side="${side}"]`).innerText()).replace('%', ''));
+  expect(await num('tally-damage', 0)).toBeGreaterThan(0);
+  expect(await num('tally-damage', 1)).toBe(0);
+  expect(await num('tally-best', 0)).toBeGreaterThanOrEqual(1);
+  await page.screenshot({ path: 'test-results/match-summary.png' });
+});
