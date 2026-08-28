@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { INPUT_DELAY_MAX, INPUT_DELAY_MIN, MUSIC_VOLUME_MAX, MUSIC_VOLUME_MIN, RENDER_SCALES, SFX_VOLUME_MAX, SFX_VOLUME_MIN, loadInputDelay, loadMusicVolume, loadRenderScale, loadSfxVolume, loadShowHitboxes, renderScaleLabel, saveInputDelay, saveMusicVolume, saveRenderScale, saveSfxVolume, saveShowHitboxes, loadMotion, saveMotion, type RenderScale } from '../prefs.js';
+import { INPUT_DELAY_MAX, INPUT_DELAY_MIN, MUSIC_VOLUME_MAX, MUSIC_VOLUME_MIN, RENDER_SCALES, SFX_VOLUME_MAX, SFX_VOLUME_MIN, loadInputDelay, loadMusicVolume, loadRenderScale, loadSfxVolume, loadShowHitboxes, renderScaleLabel, saveInputDelay, saveMusicVolume, saveRenderScale, saveSfxVolume, saveShowHitboxes, loadMotion, saveMotion, saveFullscreen, type RenderScale } from '../prefs.js';
 import { playUi, setUiVolumeStep } from '../audio/ui.js';
 import { playScreenMusic, setMusicVolumeStep } from '../audio/music.js';
 import { ACTIONS, keyLabel, loadBindings, saveBindings, type Action, type Bindings } from '../input/bindings.js';
 import { NAV, pollPads } from '../input/padNav.js';
 import { applyReducedMotion, motionLabel, nextMotion, resolveMotion, systemReducedMotion, type MotionPref } from './motion.js';
+import { applyFullscreenFlag, fullscreenLabel, fullscreenSupported, isFullscreen, setFullscreen } from './fullscreen.js';
 import { SETTINGS_ROWS, moveColumn, moveRow, navForKey, settingsEdit, type NavKey, type OptionId } from './settingsNav.js';
 
 /** Controls remapping: click a key cell, press the new key. Saved to localStorage. */
@@ -37,6 +38,22 @@ export function Settings({ back }: { back: () => void }) {
     playUi('toggle');
   };
 
+  // Fullscreen is the only option whose real state lives in the browser, not in the preference:
+  // the user can leave it with Esc or F11 at any time, so the row mirrors document.fullscreenElement
+  // and the stored value is only the wish App restores on the next gesture.
+  const [full, setFull] = useState<boolean>(() => isFullscreen(document));
+  useEffect(() => {
+    const sync = () => setFull(applyFullscreenFlag(isFullscreen(document), document));
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  const toggleFull = () => {
+    playUi('toggle');
+    // Store the state actually reached, not the one asked for: a refused request must not leave a
+    // preference claiming fullscreen that App would then retry on every load.
+    void setFullscreen(!full, document).then((now) => { saveFullscreen(now); setFull(applyFullscreenFlag(now, document)); });
+  };
+
   const [motionPref, setMotionPref] = useState<MotionPref>(loadMotion);
   // Applied on the spot: the screen transition out of Settings should already obey the new value.
   const bumpMotion = (d: -1 | 1) => {
@@ -51,11 +68,11 @@ export function Settings({ back }: { back: () => void }) {
   const [cursor, setCursor] = useState(0);
   const [col, setCol] = useState<0 | 1>(0);
   const bump: Record<OptionId, (d: -1 | 1) => void> = {
-    delay: bumpDelay, sfx: bumpVolume, music: bumpMusic, scale: bumpScale, hitboxes: () => toggleBoxes(), motion: bumpMotion,
+    delay: bumpDelay, sfx: bumpVolume, music: bumpMusic, scale: bumpScale, hitboxes: () => toggleBoxes(), motion: bumpMotion, fullscreen: () => toggleFull(),
   };
   // The handlers close over the current values, so keep the latest ones for the pad poller.
-  const latest = useRef({ cursor, col, listening, bump, toggleBoxes, back });
-  latest.current = { cursor, col, listening, bump, toggleBoxes, back };
+  const latest = useRef({ cursor, col, listening, bump, back });
+  latest.current = { cursor, col, listening, bump, back };
 
   useEffect(() => {
     const nav = (n: NavKey) => {
@@ -66,7 +83,7 @@ export function Settings({ back }: { back: () => void }) {
       if (edit.kind === 'move') { playUi('move'); setCursor((i) => moveRow(i, edit.dir)); }
       else if (edit.kind === 'column') { playUi('move'); setCol((c) => moveColumn(c, edit.dir)); }
       else if (edit.kind === 'rebind') { playUi('confirm'); setListening({ p: cur.col, a: edit.action }); }
-      else if (edit.kind === 'toggle') cur.toggleBoxes();
+      else if (edit.kind === 'toggle') cur.bump[edit.id](1);
       else if (edit.kind === 'bump') cur.bump[edit.id](edit.delta);
       else { playUi('back'); cur.back(); }
     };
@@ -198,6 +215,15 @@ export function Settings({ back }: { back: () => void }) {
             <div className="display w-48 text-center text-3xl" data-testid="motion-pref" data-motion-pref={motionPref}>{motionLabel(motionPref, systemReducedMotion())}</div>
             <button aria-label="Next motion setting" onClick={() => bumpMotion(1)} className="cursor-pointer"><kbd>+</kbd></button>
           </div>
+        </div>
+        <div className={`mt-4 flex items-center gap-8 border-t border-white/10 pt-5${focus(cursor === rowOf('fullscreen'))}`} data-row={rowOf('fullscreen')}>
+          <div>
+            <div className="display text-3xl text-gold">Fullscreen</div>
+            <div className="text-xs uppercase tracking-[0.3em] text-mist">Fill the screen with the arena · F3 toggles during a fight · Esc leaves it</div>
+          </div>
+          <button aria-label="Toggle fullscreen" aria-pressed={full} data-testid="fullscreen-pref" data-fullscreen={full ? '1' : '0'} onClick={toggleFull} disabled={!fullscreenSupported(document)} className="ml-auto cursor-pointer disabled:cursor-default disabled:opacity-30">
+            <kbd className={full ? 'border-gold text-gold' : ''}>{fullscreenLabel(full)}</kbd>
+          </button>
         </div>
       </div>
     </div>

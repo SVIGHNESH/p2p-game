@@ -6,7 +6,7 @@ import type { OnlineStart } from './Lobby.js';
 import { DUMMY_MODES, type DummyMode, type NetStats } from '../worker/messages.js';
 import type { Replay } from '@gamep2p/netcode';
 import { stepSpeed } from '../replay.js';
-import { loadRenderScale, loadSfxVolume, loadShowHitboxes, resolveRenderScale, saveShowHitboxes, sfxGain } from '../prefs.js';
+import { loadRenderScale, loadSfxVolume, loadShowHitboxes, resolveRenderScale, saveFullscreen, saveShowHitboxes, sfxGain } from '../prefs.js';
 import { Sfx } from '../audio/sfx.js';
 import { moveRows, type MoveRow } from './moveList.js';
 import { CHARACTERS } from '../match.js';
@@ -14,6 +14,7 @@ import { ghostInit, ghostStep, type GhostState } from './ghostHp.js';
 import { hudDirty } from './hudDirty.js';
 import { superState, superThreshold } from './superMeter.js';
 import { escapeAction, shouldAutoPause } from './pause.js';
+import { applyFullscreenFlag, isFullscreen, setFullscreen } from './fullscreen.js';
 import type { CpuDifficulty } from '../worker/cpu.js';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
 
@@ -185,6 +186,12 @@ export function Fight({ p1, p2, seed, stage, training, cpu, banner, online, repl
         arena.showBoxes = !arena.showBoxes;
         el.dataset['boxes'] = String(arena.showBoxes);
         if (!training) saveShowHitboxes(arena.showBoxes);
+        return;
+      }
+      // F3 sits next to the F1/F2 fight toggles; the keypress is the gesture the browser requires.
+      if (e.code === 'F3') {
+        e.preventDefault();
+        void setFullscreen(!isFullscreen(document), document).then((now) => { saveFullscreen(now); applyFullscreenFlag(now, document); });
         return;
       }
       if (e.code === 'F2') {

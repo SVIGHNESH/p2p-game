@@ -10,8 +10,8 @@ import { ACTIONS, type Action } from '../input/bindings.js';
  */
 
 /** The non-binding option rows, in screen order below the two controls columns. */
-export type OptionId = 'delay' | 'sfx' | 'music' | 'hitboxes' | 'scale' | 'motion';
-export const OPTION_IDS: OptionId[] = ['delay', 'sfx', 'music', 'hitboxes', 'scale', 'motion'];
+export type OptionId = 'delay' | 'sfx' | 'music' | 'hitboxes' | 'scale' | 'motion' | 'fullscreen';
+export const OPTION_IDS: OptionId[] = ['delay', 'sfx', 'music', 'hitboxes', 'scale', 'motion', 'fullscreen'];
 
 export type SettingsRow = { kind: 'bind'; action: Action } | { kind: 'option'; id: OptionId };
 
@@ -68,7 +68,8 @@ export function settingsEdit(row: SettingsRow, nav: NavKey): SettingsEdit {
     if (nav === 'ok') return { kind: 'rebind', action: row.action };
     return { kind: 'column', dir: nav === 'left' ? -1 : 1 };
   }
-  if (row.id === 'hitboxes') return { kind: 'toggle', id: row.id };
+  // The two switches have no direction to move in, so any edit press flips them.
+  if (row.id === 'hitboxes' || row.id === 'fullscreen') return { kind: 'toggle', id: row.id };
   if (nav === 'ok') return { kind: 'bump', id: row.id, delta: 1 };
   return { kind: 'bump', id: row.id, delta: nav === 'left' ? -1 : 1 };
 }

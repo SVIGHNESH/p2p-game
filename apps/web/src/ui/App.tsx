@@ -16,7 +16,8 @@ import { clampStage } from '../render/stages.js';
 import type { CpuDifficulty } from '../worker/cpu.js';
 import { playScreenMusic } from '../audio/music.js';
 import { applyReducedMotion, resolveMotion, screenTransition, systemReducedMotion } from './motion.js';
-import { loadMotion, saveArcadeBest } from '../prefs.js';
+import { loadFullscreen, loadMotion, saveArcadeBest } from '../prefs.js';
+import { applyFullscreenFlag, isFullscreen, setFullscreen } from './fullscreen.js';
 import { advanceArcade, arcadeBout, arcadeCleared, arcadeLabel, ARCADE_BOUTS, type ArcadeRun } from './arcade.js';
 
 export type Screen =
@@ -49,6 +50,27 @@ export function App() {
     mq.addEventListener('change', sync);
     window.addEventListener('gamep2p:motion', sync);
     return () => { mq.removeEventListener('change', sync); window.removeEventListener('gamep2p:motion', sync); };
+  }, []);
+  // Fullscreen preference. A reload always lands outside fullscreen and the browser only grants it
+  // from a user gesture, so the wish is re-applied on the first key or click and then dropped.
+  useEffect(() => {
+    applyFullscreenFlag(isFullscreen(document), document);
+    const sync = () => applyFullscreenFlag(isFullscreen(document), document);
+    document.addEventListener('fullscreenchange', sync);
+    const restore = () => {
+      window.removeEventListener('keydown', restore);
+      window.removeEventListener('pointerdown', restore);
+      if (loadFullscreen() && !isFullscreen(document)) void setFullscreen(true, document).then(sync);
+    };
+    if (loadFullscreen()) {
+      window.addEventListener('keydown', restore);
+      window.addEventListener('pointerdown', restore);
+    }
+    return () => {
+      document.removeEventListener('fullscreenchange', sync);
+      window.removeEventListener('keydown', restore);
+      window.removeEventListener('pointerdown', restore);
+    };
   }, []);
   // Arcade: every bout is an ordinary versus-CPU match built from the ladder, so the run state
   // is just { player, bout } handed forward through the fight and results screens.

@@ -274,9 +274,9 @@ Screens:
    Pause is offline-only: online shares its clock with the peer (`Esc` there is the forfeit confirm) and replay playback has its own Space/step transport, and it is refused once the match is decided so it cannot stall the results hand-off.
    Test hooks: `data-testid=pause-menu` / `pause-resume` / `pause-quit`, and the arena host's `data-frame` (the sim's own frame counter) which must not move while paused.
 7. **Results** - winner / Desync state, rematch vote (both accept; status line shows the peer's vote), download replay (local and online), back to title.
-8. **Settings** - controls, input delay, audio, music, show hitboxes, resolution scale, motion.
-   Settings is keyboard- and gamepad-navigable like every other screen: `apps/web/src/ui/settingsNav.ts` is the pure cursor model - one flat row list (the eight rebindable actions, then the six option rows), wrapping vertical movement, and `settingsEdit` mapping a navigation press to the edit it performs.
-   W/S or up/down move the cursor and scroll the focused row into view; on a binding row A/D switch player column and Enter starts the rebind (the next key is captured, Esc cancels); on an option row A/D adjust the value, Enter raises it and the hitbox switch toggles on any of them.
+8. **Settings** - controls, input delay, audio, music, show hitboxes, resolution scale, motion, fullscreen.
+   Settings is keyboard- and gamepad-navigable like every other screen: `apps/web/src/ui/settingsNav.ts` is the pure cursor model - one flat row list (the eight rebindable actions, then the seven option rows), wrapping vertical movement, and `settingsEdit` mapping a navigation press to the edit it performs.
+   W/S or up/down move the cursor and scroll the focused row into view; on a binding row A/D switch player column and Enter starts the rebind (the next key is captured, Esc cancels); on an option row A/D adjust the value, Enter raises it and the hitbox and fullscreen switches toggle on any of them.
    Only those keys are intercepted, so a rebind can still capture any other key, and the mouse controls (click a key cell, the +/- steppers) are unchanged.
    Show hitboxes (`gamep2p.showHitboxes.v1`, default off) draws hurt/hit/push boxes in local, online and replay fights; training always draws them.
    `F1` toggles the overlay during any fight and, outside training, saves the new value.
@@ -287,6 +287,10 @@ Screens:
    Reduced motion zeroes the screen shake (a small shake is still the whole viewport moving, which is the thing that triggers motion sensitivity), dims the full-screen impact flash to a quarter rather than removing it, drops the zoom from the screen transition in favour of a shorter cross-fade, and stills the pulsing super badge, the health-bar slide and the menu-item nudge via `html[data-motion='reduced']` CSS.
    Everything else is untouched: hitstop, sparks, sound and the simulation itself are identical, so the setting never changes how a match plays.
    `App` resolves it on mount, on an OS change and on a Settings bump (which dispatches `gamep2p:motion`), and mirrors it onto `<html data-motion>` for the CSS and for tests.
+   Fullscreen (`gamep2p.fullscreen.v1`, default off, `apps/web/src/ui/fullscreen.ts`) is the last option row and the only one whose truth lives in the browser rather than in the preference: the player can leave fullscreen with `Esc` or `F11` at any time, so the row, the `<html data-fullscreen>` flag and the row's `data-fullscreen` all mirror `document.fullscreenElement`.
+   `setFullscreen` swallows a refused request (no user gesture, a permission policy) and reads the real state back, and it is that reached state - never the requested one - that is stored, so a rejection can neither leave the UI claiming a fullscreen it did not get nor leave a preference `App` would retry on every load.
+   `F3` toggles it during a fight next to `F1`/`F2`, and because a reload always lands windowed, `App` re-applies a stored wish on the first key or click and then drops the listener.
+   The arena is fitted to `innerWidth`/`innerHeight`, so this is worth about the browser chrome's height on both axes.
    Audio (`gamep2p.sfxVolume.v1`, integer 0..10, default 7, gain = (step/10)^2) sets the SFX volume; 0 mutes and skips synthesis.
    SFX are synthesised with WebAudio (no assets) in `apps/web/src/audio/sfx.ts` for hit (heavy = damage >= 90), block, whiff, throw, KO, round start, jump, land and dash.
    Rollback safety: each (frame, type, player) key plays at most once per match, so frames re-simulated after a rollback never repeat a sound; mispredicted sounds are not retracted.

@@ -480,3 +480,30 @@ test('the motion setting overrides the OS and survives a reload', async ({ page 
   await page.reload();
   await expect(html).toHaveAttribute('data-motion', 'reduced');
 });
+
+test('fullscreen is a settings row that stores the state reached and mirrors the real one', async ({ page }) => {
+  await openTitle(page);
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-fullscreen', '0');
+  await chooseMenu(page, MENU.settings);
+  const row = page.getByTestId('fullscreen-pref');
+  await expect(row).toHaveAttribute('data-fullscreen', '0');
+  // Fullscreen is the last row: 8 bindings + delay, sfx, music, hitboxes, resolution, motion.
+  for (let i = 0; i < 14; i++) await page.keyboard.press('ArrowDown');
+  await expect(page.getByTestId('settings-hint')).toHaveAttribute('data-cursor', '14');
+  // The headless browser may refuse the request, so the assertions are on the invariant rather than
+  // on the outcome: the row, the <html> flag and the stored preference always agree with
+  // document.fullscreenElement, never with what was asked for.
+  const agrees = async () => {
+    const real = (await page.evaluate(() => document.fullscreenElement !== null)) ? '1' : '0';
+    const stored = (await page.evaluate(() => localStorage.getItem('gamep2p.fullscreen.v1'))) === '1' ? '1' : '0';
+    return [await row.getAttribute('data-fullscreen'), await html.getAttribute('data-fullscreen'), stored].every((v) => v === real);
+  };
+  await page.keyboard.press('Enter');
+  await expect.poll(agrees).toBe(true);
+  const on = await row.getAttribute('data-fullscreen');
+  await page.keyboard.press('Enter');
+  // A granted fullscreen can always be left, so the second press must at least not leave it on.
+  if (on === '1') await expect(row).toHaveAttribute('data-fullscreen', '0');
+  await expect.poll(agrees).toBe(true);
+});

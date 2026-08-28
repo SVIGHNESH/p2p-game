@@ -192,3 +192,18 @@ export function saveArcadeBest(v: number, storage: Pick<Storage, 'getItem' | 'se
   storage.setItem(ARCADE_BEST_KEY, String(best));
   return best;
 }
+
+const FULLSCREEN_KEY = 'gamep2p.fullscreen.v1';
+
+/**
+ * Whether the player wants the game fullscreen. Entering fullscreen needs a user gesture, so this
+ * is a wish rather than a state: `App` re-enters on the first gesture after a reload.
+ */
+export function loadFullscreen(storage: Pick<Storage, 'getItem'> = localStorage): boolean {
+  return storage.getItem(FULLSCREEN_KEY) === '1';
+}
+
+export function saveFullscreen(v: boolean, storage: Pick<Storage, 'setItem'> = localStorage): boolean {
+  storage.setItem(FULLSCREEN_KEY, v ? '1' : '0');
+  return v;
+}
