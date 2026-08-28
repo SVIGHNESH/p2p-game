@@ -51,6 +51,7 @@ export const P_TAP_T = 24; // frames left to accept the second tap
 export const P_DIR_HIST0 = 25;
 export const P_DIR_HIST1 = 26;
 export const P_DIR_HIST2 = 27;
+export const P_TECH_BUF = 28; // frames left in which a recent LP/RP press still counts as a throw tech
 export const PLAYER_SIZE = 32;
 
 export const P1_BASE = GLOBAL_SIZE;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PRE_ROUND_FRAMES } from '../src/constants.js';
+import { MAX_HP, PRE_ROUND_FRAMES, THROW_TECH_WINDOW } from '../src/constants.js';
+import type { SimEvent } from '../src/events.js';
 import { fp } from '../src/fixed.js';
 import * as I from '../src/input.js';
 import * as L from '../src/layout.js';
@@ -161,5 +162,38 @@ describe('stun and knockdown input buffer', () => {
     tick(I.IN_RK, 0);
     tick(0, 0, 60);
     expect(s[L.P1_BASE + L.P_STATE]).not.toBe(PState.Attack);
+  });
+});
+
+describe('throw tech leniency', () => {
+  // Stage a grab directly: P2 is put in Thrown with a fresh tech window, so the test isolates the
+  // tech decision from throw startup and from P2's own punch connecting.
+  const staged = (p2Input: number, pressAge: number) => {
+    const s = createState(1);
+    const events: SimEvent[] = [];
+    const tick = (a: number, b: number, n = 1) => { for (let i = 0; i < n; i++) step(s, [a, b], CH, (e) => events.push(e)); };
+    tick(0, 0, PRE_ROUND_FRAMES);
+    // Far apart so P2's punch whiffs and cannot interrupt anything.
+    s[L.P1_BASE + L.P_X] = fp(300); s[L.P2_BASE + L.P_X] = fp(900);
+    tick(0, p2Input); // the press
+    tick(0, p2Input, pressAge); // ...and it is held for this many further frames
+    s[L.P1_BASE + L.P_X] = fp(600); s[L.P2_BASE + L.P_X] = fp(660);
+    s[L.P1_BASE + L.P_STATE] = PState.Throwing; s[L.P1_BASE + L.P_STATE_T] = 0;
+    s[L.P2_BASE + L.P_STATE] = PState.Thrown; s[L.P2_BASE + L.P_STATE_T] = 0;
+    s[L.P2_BASE + L.P_THROW_T] = THROW_TECH_WINDOW;
+    tick(0, p2Input, 30);
+    return { s, events };
+  };
+
+  it('a punch pressed just before the grab still techs while the button is held', () => {
+    const { s, events } = staged(I.IN_LP, 1);
+    expect(events.some((e) => e.type === 'tech')).toBe(true);
+    expect(s[L.P2_BASE + L.P_HP]).toBe(MAX_HP);
+  });
+
+  it('a punch held from long before the grab does not tech', () => {
+    const { s, events } = staged(I.IN_LP, 20);
+    expect(events.some((e) => e.type === 'tech')).toBe(false);
+    expect(s[L.P2_BASE + L.P_HP]).toBe(MAX_HP - KAEL.throwDamage);
   });
 });

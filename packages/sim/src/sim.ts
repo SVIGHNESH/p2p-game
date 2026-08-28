@@ -290,6 +290,11 @@ function updatePlayer(s: Int32Array, p: 0 | 1, input: number, chars: Chars, ev: 
   // Tap timer for dashes
   if (s[b + L.P_TAP_T]! > 0) s[b + L.P_TAP_T] = s[b + L.P_TAP_T]! - 1;
 
+  // Throw-tech leniency: a fresh punch press stays valid for a few frames, so a punch thrown out
+  // just before being grabbed still techs even though the button is held by the time Thrown starts.
+  if ((input & ~s[b + L.P_PREV_IN]!) & (I.IN_LP | I.IN_RP)) s[b + L.P_TECH_BUF] = C.TECH_BUFFER;
+  else if (s[b + L.P_TECH_BUF]! > 0) s[b + L.P_TECH_BUF] = s[b + L.P_TECH_BUF]! - 1;
+
   switch (st) {
     case PState.KO:
     case PState.Win:
@@ -331,10 +336,11 @@ function updatePlayer(s: Int32Array, p: 0 | 1, input: number, chars: Chars, ev: 
       const pressed = input & ~prev;
       if (s[b + L.P_THROW_T]! > 0) {
         s[b + L.P_THROW_T] = s[b + L.P_THROW_T]! - 1;
-        if (pressed & (I.IN_LP | I.IN_RP)) {
+        if ((pressed & (I.IN_LP | I.IN_RP)) || s[b + L.P_TECH_BUF]! > 0) {
           // Tech: both players pushed apart, no damage.
           const ob = L.pbase(p === 0 ? 1 : 0);
           setIdle(s, b); setIdle(s, ob);
+          s[b + L.P_TECH_BUF] = 0;
           s[b + L.P_VX] = -facing * fp(6);
           s[ob + L.P_VX] = facing * fp(6);
           s[L.S_HITSTOP] = 8;

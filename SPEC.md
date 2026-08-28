@@ -124,6 +124,7 @@ Seeks are exact: the Worker keeps a state snapshot every 300 frames as playback 
 - Round draw (double KO or equal HP at time over) awards a round to both players.
   If that makes both reach the win target, a sudden-death round is played at 20% HP.
 - Throws buffer too: LP+RP with a fresh press and no down held is stored as a `BUF_THROW` (-2) sentinel in the buffer slot and starts `Throwing` on the first actionable frame. It outranks a normal on the same frame, exactly as in grounded neutral, and a buffered throw expires with the same 4-frame timer. Because the buffer is only consumed on the ground, a throw buffered in the air waits for landing.
+- Throw tech is lenient in the same spirit: a fresh LP or RP press stays valid as a tech for `TECH_BUFFER` (4) frames after it happened (`P_TECH_BUF`), so a punch thrown out just before being grabbed still techs even though the button is already held down by the time the `Thrown` state starts. A punch held from further back than that window does not tech, so mashing a held button is not a free escape.
 - Hitstop freezes the whole sim (both players) for the move's `hitstop` frames; buffered presses still register during hitstop.
 - Data-driven characters: `characters/*.json` validated with a Zod schema at load; invalid frame data throws.
   The sim never hardcodes a character.
