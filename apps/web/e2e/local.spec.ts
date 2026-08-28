@@ -57,6 +57,32 @@ test('render scale setting applies to the next fight', async ({ page }) => {
   expect(await canvas.evaluate((c) => (c as HTMLCanvasElement).width)).toBe(640);
 });
 
+test('auto render scale tracks the window size so the canvas is never CSS-upscaled', async ({ page }) => {
+  await openTitle(page);
+  await startLocal(page, MENU.local);
+  await expectFightStarted(page);
+  const arena = page.getByTestId('arena');
+  const canvas = page.locator('[data-testid="arena"] canvas');
+  // Expected backing width for the current window: the CSS fit scale times the device pixel ratio,
+  // quantised to quarter steps, clamped to [1, 3] - see resolveRenderScale.
+  const expected = async () =>
+    page.evaluate(() => {
+      const fit = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+      const want = (window.devicePixelRatio || 1) * fit;
+      return Math.min(3, Math.max(1, Math.ceil(want * 4) / 4));
+    });
+  await expect(arena).toHaveAttribute('data-resolution', String(await expected()));
+  // Growing the window must grow the backing store, not stretch the old one.
+  const before = await canvas.evaluate((c) => (c as HTMLCanvasElement).width);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const after = await expected();
+  expect(after).toBeGreaterThan(1);
+  await expect(arena).toHaveAttribute('data-resolution', String(after));
+  expect(await canvas.evaluate((c) => (c as HTMLCanvasElement).width)).toBeGreaterThan(before);
+  // The canvas keeps its logical CSS size; only the backing store changed.
+  expect(await canvas.evaluate((c) => (c as HTMLCanvasElement).style.width)).toBe('1280px');
+});
+
 test('sfx volume setting persists and the fight plays round-start sounds once', async ({ page }) => {
   await openTitle(page);
   await chooseMenu(page, MENU.settings);

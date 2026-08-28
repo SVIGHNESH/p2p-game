@@ -283,8 +283,10 @@ Screens:
    Only those keys are intercepted, so a rebind can still capture any other key, and the mouse controls (click a key cell, the +/- steppers) are unchanged.
    Show hitboxes (`gamep2p.showHitboxes.v1`, default off) draws hurt/hit/push boxes in local, online and replay fights; training always draws them.
    `F1` toggles the overlay during any fight and, outside training, saves the new value.
-   Resolution scale (`gamep2p.renderScale.v1`, default `0` = auto) sets the Pixi renderer resolution for the 1280x720 logical view: auto follows `devicePixelRatio` capped at 2, otherwise one of 50 / 75 / 100 / 150 / 200 %.
-   It is read when a fight mounts, so a change applies to the next fight; the arena host exposes `data-resolution` for tests.
+   Resolution scale (`gamep2p.renderScale.v1`, default `0` = auto) sets the Pixi renderer resolution for the 1280x720 logical view: auto renders one backing pixel per screen pixel, otherwise one of 50 / 75 / 100 / 150 / 200 %.
+   The canvas is laid out at its logical size and then CSS-scaled to fill the window, so auto is `devicePixelRatio` times that fit scale, quantised up to quarter steps and clamped to 1..3; without the fit factor a 1920x1080 window or a fullscreen view stretched every backing pixel and the whole game read soft.
+   Auto is re-applied on every resize and fullscreen change (the renderer is resized in place, the CSS size is untouched); an explicit percentage stays a fixed multiplier of the logical view and is read when the fight mounts.
+   The arena host exposes `data-resolution` for tests.
    Motion (`gamep2p.motion.v1`, default `auto`) is the accessibility switch for the game's juice: `auto` follows the OS `prefers-reduced-motion`, `full` and `reduced` override it in either direction.
    `apps/web/src/ui/motion.ts` is the pure model - the resolve, the cycle, and the multipliers - plus the one resolved boolean the Pixi ticker reads, since the arena is built once per fight and could not see a React prop change.
    Reduced motion zeroes the screen shake (a small shake is still the whole viewport moving, which is the thing that triggers motion sensitivity), dims the full-screen impact flash to a quarter rather than removing it, drops the zoom from the screen transition in favour of a shorter cross-fade, and stills the pulsing super badge, the health-bar slide and the menu-item nudge via `html[data-motion='reduced']` CSS.

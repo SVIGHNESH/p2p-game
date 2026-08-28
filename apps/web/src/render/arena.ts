@@ -95,6 +95,19 @@ export class Arena {
     this.app.ticker.add(() => this.cosmetic());
   }
 
+  /**
+   * Re-point the backing store at a new resolution (the window was resized or went fullscreen).
+   * A no-op before init() and whenever the value is unchanged, since resizing the renderer
+   * reallocates every texture the frame is composited through.
+   */
+  setResolution(resolution: number): void {
+    if (!this.app.renderer) return;
+    if (!Number.isFinite(resolution) || resolution <= 0) return;
+    if (this.app.renderer.resolution === resolution) return;
+    this.app.renderer.resolution = resolution;
+    this.app.renderer.resize(VIEW_W, VIEW_H, resolution);
+  }
+
   setCharacters(chars: [Character, Character]): void {
     this.chars = chars;
   }

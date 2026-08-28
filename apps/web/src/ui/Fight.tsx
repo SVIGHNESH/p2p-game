@@ -72,7 +72,11 @@ export function Fight({ p1, p2, seed, stage, training, cpu, banner, online, repl
     el.dataset['stage'] = arena.stageId;
     arena.showBoxes = training || loadShowHitboxes();
     el.dataset['boxes'] = String(arena.showBoxes);
-    const resolution = resolveRenderScale(loadRenderScale());
+    const renderScale = loadRenderScale();
+    // The canvas is CSS-scaled to fill the window, so the resolution depends on that fit factor
+    // as well as on the device pixel ratio; fit() below re-applies it whenever the window changes.
+    const fitScale = () => Math.min(window.innerWidth / VIEW_W, window.innerHeight / VIEW_H);
+    const resolution = resolveRenderScale(renderScale, undefined, fitScale());
     el.dataset['resolution'] = String(resolution);
     let match: LocalMatch | OnlineMatch | ReplayMatch | null = null;
     let alive = true;
@@ -153,7 +157,13 @@ export function Fight({ p1, p2, seed, stage, training, cpu, banner, online, repl
         el.dataset['inputTimer'] = String(id);
       }
     });
-    const fit = () => setScale(Math.min(window.innerWidth / VIEW_W, window.innerHeight / VIEW_H));
+    const fit = () => {
+      const next = fitScale();
+      setScale(next);
+      const res = resolveRenderScale(renderScale, undefined, next);
+      arena.setResolution(res);
+      el.dataset['resolution'] = String(res);
+    };
     fit();
     window.addEventListener('resize', fit);
     const setPb = (next: PlaybackState) => {

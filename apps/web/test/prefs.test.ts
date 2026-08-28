@@ -44,11 +44,30 @@ describe('render scale pref', () => {
     expect(clampRenderScale('abc')).toBe(0);
     expect(saveRenderScale(0.75, s)).toBe(0.75);
     expect(loadRenderScale(s)).toBe(0.75);
-    expect(resolveRenderScale(0, 3)).toBe(2);
+    expect(resolveRenderScale(0, 3)).toBe(3);
     expect(resolveRenderScale(0, 1.25)).toBe(1.25);
     expect(resolveRenderScale(0.5, 3)).toBe(0.5);
     expect(renderScaleLabel(0)).toBe('AUTO');
     expect(renderScaleLabel(1.5)).toBe('150%');
+  });
+
+  it('auto resolution follows the CSS fit scale, quantised and clamped', async () => {
+    const { resolveRenderScale, MAX_AUTO_RESOLUTION } = await import('../src/prefs.js');
+    // A 1920x1080 window at dpr 1 displays the 1280x720 canvas at 1.5x, so AUTO must render 1.5x.
+    expect(resolveRenderScale(0, 1, 1.5)).toBe(1.5);
+    // Never below 1: a small window must not make the game blurrier than its logical size.
+    expect(resolveRenderScale(0, 1, 0.4)).toBe(1);
+    // Quantised up to quarter steps so a drag-resize does not reallocate on every event.
+    expect(resolveRenderScale(0, 1, 1.31)).toBe(1.5);
+    expect(resolveRenderScale(0, 1, 1.25)).toBe(1.25);
+    // Clamped: a 4K fullscreen view at dpr 2 would otherwise ask for 6x.
+    expect(resolveRenderScale(0, 2, 3)).toBe(MAX_AUTO_RESOLUTION);
+    // Degenerate inputs fall back to 1x rather than producing a zero-sized backing store.
+    expect(resolveRenderScale(0, 0, 1)).toBe(1);
+    expect(resolveRenderScale(0, Number.NaN, Number.NaN)).toBe(1);
+    // An explicit percentage is a fixed multiplier and ignores the fit entirely.
+    expect(resolveRenderScale(0.5, 1, 2)).toBe(0.5);
+    expect(resolveRenderScale(2, 2, 2)).toBe(2);
   });
 });
 

@@ -58,9 +58,31 @@ export function saveRenderScale(v: number, storage: Pick<Storage, 'setItem'> = l
   return s;
 }
 
-/** Resolve a stored scale to the Pixi renderer resolution. */
-export function resolveRenderScale(scale: RenderScale, dpr: number = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1): number {
-  return scale === 0 ? Math.min(2, dpr) : scale;
+/** Hard ceiling on the AUTO resolution; a 4K fullscreen view would otherwise ask for 3x+. */
+export const MAX_AUTO_RESOLUTION = 3;
+
+/**
+ * Resolve a stored scale to the Pixi renderer resolution.
+ *
+ * `fit` is the CSS scale the 1280x720 canvas is displayed at (see Fight's `fit()`). AUTO has to
+ * account for it: the canvas is laid out at its logical size and then CSS-scaled up to fill the
+ * window, so on a 1920x1080 window at dpr 1 every backing pixel is stretched over 1.5 screen
+ * pixels and the whole game reads soft - most visibly in fullscreen. Multiplying it in makes AUTO
+ * mean "one backing pixel per screen pixel". The value is quantised to quarter steps so dragging a
+ * window edge does not reallocate the backing store on every resize event.
+ *
+ * An explicit percentage is left alone: it is a deliberate fixed multiplier of the logical view,
+ * used to trade sharpness for fill rate.
+ */
+export function resolveRenderScale(
+  scale: RenderScale,
+  dpr: number = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1,
+  fit = 1,
+): number {
+  if (scale !== 0) return scale;
+  const want = (Number.isFinite(dpr) && dpr > 0 ? dpr : 1) * (Number.isFinite(fit) && fit > 0 ? fit : 1);
+  const stepped = Math.ceil(want * 4) / 4;
+  return Math.min(MAX_AUTO_RESOLUTION, Math.max(1, stepped));
 }
 
 export function renderScaleLabel(scale: RenderScale): string {
