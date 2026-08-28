@@ -1,5 +1,6 @@
 import {
   FP_ONE,
+  MAX_HP,
   IN_DOWN,
   IN_LEFT,
   IN_LP,
@@ -11,6 +12,7 @@ import {
   P1_BASE,
   P2_BASE,
   P_HP,
+  P_FACING,
   P_STATE,
   P_STATE_T,
   P_X,
@@ -18,6 +20,8 @@ import {
   PState,
   S_PHASE,
   xorshift32,
+  type Character,
+  type Move,
 } from '@gamep2p/sim';
 
 /**
@@ -43,19 +47,67 @@ export interface CpuTuning {
   cooldown: number;
   /** Percent chance a throw is taken at throw range. */
   throwChance: number;
+  /** Percent chance an attack decision becomes a motion special instead of a normal. */
+  special: number;
+  /** Percent chance the desperation super is fired once it is armed and in range. */
+  super: number;
 }
 
 export const CPU_TUNING: Record<CpuDifficulty, CpuTuning> = {
   // Slow to react, blocks less than half of what it sees, and pokes rarely.
-  easy: { react: 20, block: 40, cooldown: 36, throwChance: 10 },
-  normal: { react: REACT_FRAMES, block: 100, cooldown: 18, throwChance: 25 },
+  easy: { react: 20, block: 40, cooldown: 36, throwChance: 10, special: 10, super: 25 },
+  normal: { react: REACT_FRAMES, block: 100, cooldown: 18, throwChance: 25, special: 30, super: 60 },
   // Near frame-perfect blocking and much tighter pressure.
-  hard: { react: 6, block: 100, cooldown: 11, throwChance: 35 },
+  hard: { react: 6, block: 100, cooldown: 11, throwChance: 35, special: 50, super: 90 },
 };
 /** Frames a chosen attack button is held; long enough that press latching is irrelevant. */
 export const PRESS_FRAMES = 3;
 
 const ATTACKS = [IN_LP, IN_RP, IN_LK, IN_RK] as const;
+
+/** Button mask for a move's `cmd` string. */
+const CMD_MASK: Record<Move['cmd'], number> = {
+  LP: IN_LP, RP: IN_RP, LK: IN_LK, RK: IN_RK,
+  'LP+RP': IN_LP | IN_RP,
+  'LK+RK': IN_LK | IN_RK,
+};
+
+/**
+ * Frames each direction of a motion is held.
+ *
+ * The sim keeps a 24 frame direction history and only needs the directions to appear *in order*,
+ * so one frame each would be enough - but holding two keeps the whole quarter-circle comfortably
+ * inside the window (3 directions = 6 frames) and reads as a deliberate motion in the training
+ * input display rather than as a one-frame glitch.
+ */
+export const MOTION_HOLD = 2;
+
+/** A special the CPU can perform: the motion to walk through and the buttons to end it with. */
+export interface CpuSpecial {
+  motion: Move['motion'];
+  mask: number;
+}
+
+/**
+ * Absolute direction bits for one relative motion direction.
+ *
+ * The sim converts absolute left/right into forward/back using the player's facing (`relDir`), so
+ * the CPU has to convert back the same way or its quarter-circles come out mirrored whenever it is
+ * standing on the left of the screen.
+ */
+export function dirMask(dir: Move['motion'][number], facing: number): number {
+  const fwd = facing === 1 ? IN_RIGHT : IN_LEFT;
+  const back = facing === 1 ? IN_LEFT : IN_RIGHT;
+  switch (dir) {
+    case 'forward': return fwd;
+    case 'back': return back;
+    case 'down': return IN_DOWN;
+    case 'downforward': return IN_DOWN | fwd;
+    case 'downback': return IN_DOWN | back;
+    case 'up': return IN_UP;
+    default: return 0;
+  }
+}
 
 /** Free to act: not attacking, in stun, down, getting up, throwing/thrown or KO'd. */
 function canAct(s: Int32Array, base: number): boolean {
@@ -87,17 +139,42 @@ export class Cpu {
   /** Frames left before another attack may be started (so it does not mash). */
   private cooldown = 0;
 
-  private readonly t: CpuTuning;
+  /**
+   * Scripted inputs, one mask per frame, played back before any new decision. A motion special is
+   * the only multi-frame command in the game, so this is the CPU's equivalent of a player rolling a
+   * quarter-circle: once started it is committed, and being interrupted drops it.
+   */
+  private queue: number[] = [];
 
-  constructor(seed = 0x9e3779b9, difficulty: CpuDifficulty = 'normal') {
+  private readonly t: CpuTuning;
+  /** Ground motion specials of the character the CPU is playing; empty when it was given none. */
+  private readonly specials: CpuSpecial[] = [];
+  /** The desperation super (a button pair, no motion) and the HP percentage that arms it. */
+  private readonly superMove: { mask: number; pct: number } | null = null;
+
+  /**
+   * `char` is the CPU-controlled fighter's parsed character. Without it the CPU still plays, it
+   * just never reaches for a special or a super - which is exactly how it behaved before, and all
+   * the training dummy needs.
+   */
+  constructor(seed = 0x9e3779b9, difficulty: CpuDifficulty = 'normal', char?: Character) {
     this.rng = seed | 0;
     this.t = CPU_TUNING[difficulty];
+    for (const m of char?.moves ?? []) {
+      if (!m.ground || m.air) continue;
+      if (m.requiresHpBelowPct !== undefined) {
+        if (this.superMove === null && m.motion.length === 0) this.superMove = { mask: CMD_MASK[m.cmd], pct: m.requiresHpBelowPct };
+        continue;
+      }
+      if (m.motion.length > 0) this.specials.push({ motion: m.motion, mask: CMD_MASK[m.cmd] });
+    }
   }
 
   reset(): void {
     this.hold = 0;
     this.held = 0;
     this.cooldown = 0;
+    this.queue.length = 0;
   }
 
   /** Returns 0..99. */
@@ -117,16 +194,39 @@ export class Cpu {
     if (this.cooldown > 0) this.cooldown--;
     if (!canAct(s, base)) {
       // Mid-move or in stun: keep holding away so the CPU blocks the rest of a string on wake-up.
+      // A motion in progress is abandoned - the sim clears the direction history on any move
+      // anyway, so finishing it would only press a button out of nowhere.
       this.hold = 0;
+      this.queue.length = 0;
       return threatening(s, foe) ? this.away(s, base, foe) : 0;
     }
+    // A committed motion outranks a new decision: the special only comes out if the whole
+    // quarter-circle reaches the sim inside its 24 frame window.
+    if (this.queue.length > 0) return this.queue.shift()!;
     if (this.hold > 0) {
       this.hold--;
       return this.held;
     }
+    // -1 lets decide() opt out of the default reaction time: a blocked string is held longer than
+    // one reaction, and an attack press is held only as long as the button needs to be down. Before
+    // this the assignment below overwrote both, so every decision lasted exactly `react` frames.
+    this.hold = -1;
     this.held = this.decide(s, base, foe);
-    this.hold = this.t.react - 1;
+    if (this.hold < 0) this.hold = this.t.react - 1;
     return this.held;
+  }
+
+  /**
+   * Queue a motion special and return its first frame: each direction held for MOTION_HOLD frames,
+   * then the button pressed on its own so the press is fresh (the sim needs a rising edge) with the
+   * motion still inside its history window.
+   */
+  private startSpecial(sp: CpuSpecial, facing: number): number {
+    this.hold = 0;
+    this.queue.length = 0;
+    for (const d of sp.motion) for (let i = 0; i < MOTION_HOLD; i++) this.queue.push(dirMask(d, facing));
+    for (let i = 0; i < PRESS_FRAMES; i++) this.queue.push(sp.mask);
+    return this.queue.shift()!;
   }
 
   /** The direction bit that walks/blocks away from the opponent. */
@@ -147,6 +247,22 @@ export class Cpu {
     if (threatening(s, foe) && dist < ATTACK_RANGE + 40 && (this.t.block >= 100 || this.roll() < this.t.block)) {
       this.hold = 6;
       return this.roll() < 35 ? away | IN_DOWN : away;
+    }
+
+    // Desperation super: the HUD already tells the human when theirs is armed, and until now the
+    // CPU never used its own, so the mechanic simply did not exist on the other side of the screen.
+    const sup = this.superMove;
+    if (sup && this.cooldown === 0 && dist <= ATTACK_RANGE && s[base + P_HP]! * 100 <= MAX_HP * sup.pct && this.roll() < this.t.super) {
+      this.cooldown = 90;
+      this.hold = PRESS_FRAMES;
+      return sup.mask; // no direction: the super's `dir` is neutral
+    }
+
+    // Motion special: scripted over the next few frames instead of returned as one mask.
+    if (this.specials.length > 0 && this.cooldown === 0 && dist <= APPROACH_RANGE && this.roll() < this.t.special) {
+      const sp = this.specials[this.roll() % this.specials.length]!;
+      this.cooldown = 48;
+      return this.startSpecial(sp, s[base + P_FACING]!);
     }
 
     if (dist <= THROW_RANGE && this.cooldown === 0 && this.roll() < this.t.throwChance) {

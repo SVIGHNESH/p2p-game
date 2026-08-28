@@ -1,6 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { createState, fp, IN_DOWN, IN_LEFT, IN_LP, IN_RIGHT, IN_RP, P1_BASE, P2_BASE, P_STATE, P_STATE_T, P_X, S_PHASE } from '@gamep2p/sim';
-import { APPROACH_RANGE, ATTACK_RANGE, CPU_TUNING, Cpu, THROW_RANGE } from '../src/worker/cpu.js';
+import { createState, fp, IN_DOWN, IN_LEFT, IN_LK, IN_LP, IN_RIGHT, IN_RK, IN_RP, MAX_HP, P1_BASE, P2_BASE, parseCharacter, P_HP, P_MOVE, P_STATE, P_STATE_T, P_X, S_PHASE, step, type Character } from '@gamep2p/sim';
+import kaelJson from '@gamep2p/sim/characters/kael.json';
+import brakJson from '@gamep2p/sim/characters/brak.json';
+import { APPROACH_RANGE, ATTACK_RANGE, CPU_TUNING, Cpu, dirMask, THROW_RANGE } from '../src/worker/cpu.js';
+
+const KAEL: Character = parseCharacter(kaelJson);
+const BRAK: Character = parseCharacter(brakJson);
+
+/** Names of the moves P2 started over `n` frames of a real sim with the CPU driving P2. */
+function simRun(cpu: Cpu, chars: [Character, Character], n: number, p2Hp = MAX_HP): string[] {
+  const s = createState(1);
+  s[S_PHASE] = FIGHT;
+  s[P1_BASE + P_X] = fp(560);
+  s[P2_BASE + P_X] = fp(720);
+  s[P2_BASE + P_HP] = p2Hp;
+  const names: string[] = [];
+  let prev = -1;
+  for (let i = 0; i < n; i++) {
+    const m = cpu.step(s, 1);
+    step(s, [0, m], chars);
+    // P1 never acts, so P2 can only lose HP to the round timer; keep it armed for super tests.
+    s[P2_BASE + P_HP] = p2Hp;
+    const cur = s[P2_BASE + P_STATE] === ATTACK ? s[P2_BASE + P_MOVE]! : -1;
+    if (cur >= 0 && cur !== prev) names.push(chars[1].moves[cur]!.name);
+    prev = cur;
+  }
+  return names;
+}
 
 const FIGHT = 1;
 const ATTACK = 4; // PState.Attack
@@ -128,5 +154,57 @@ describe('Cpu difficulty', () => {
     const blocked = (d: 'easy' | 'normal') => run(new Cpu(11, d), s, 300).filter((m) => m & IN_RIGHT).length;
     expect(blocked('normal')).toBe(300);
     expect(blocked('easy')).toBeLessThan(300);
+  });
+
+  it('performs its character\'s motion specials in a real sim', () => {
+    const names = simRun(new Cpu(9, 'hard', KAEL), [KAEL, KAEL], 600);
+    const specials = KAEL.moves.filter((m) => m.motion.length > 0).map((m) => m.name);
+    expect(names.some((n) => specials.includes(n))).toBe(true);
+  });
+
+  it('mirrors the motion for a CPU standing on the left', () => {
+    // Same quarter-circle, opposite facing: the absolute direction bits have to flip or the sim
+    // reads it as a back-charge and nothing comes out.
+    expect(dirMask('downforward', 1)).toBe(IN_DOWN | IN_RIGHT);
+    expect(dirMask('downforward', -1)).toBe(IN_DOWN | IN_LEFT);
+    expect(dirMask('back', -1)).toBe(IN_RIGHT);
+    expect(dirMask('neutral', 1)).toBe(0);
+  });
+
+  it('never presses a special button without the motion in front of it', () => {
+    const cpu = new Cpu(4, 'hard', BRAK);
+    const s = fight(560, 700);
+    const masks = run(cpu, s, 400);
+    for (let i = 0; i < masks.length; i++) {
+      // goring_charge is back,forward + LP; a lone LP here would be the normal, which is fine -
+      // what must never happen is a queued press arriving with an empty history behind it.
+      if ((masks[i]! & (IN_LP | IN_RP)) === 0) continue;
+      expect(masks.slice(Math.max(0, i - 24), i).some((m) => m & (IN_LEFT | IN_RIGHT | IN_DOWN))).toBe(true);
+    }
+  });
+
+  it('fires the desperation super only once it is armed', () => {
+    const sup = KAEL.moves.find((m) => m.requiresHpBelowPct !== undefined)!;
+    const armed = simRun(new Cpu(3, 'hard', KAEL), [KAEL, KAEL], 900, Math.floor((MAX_HP * sup.requiresHpBelowPct!) / 100));
+    expect(armed).toContain(sup.name);
+    const healthy = simRun(new Cpu(3, 'hard', KAEL), [KAEL, KAEL], 900, MAX_HP);
+    expect(healthy).not.toContain(sup.name);
+  });
+
+  it('drops a motion in progress when it is interrupted', () => {
+    const cpu = new Cpu(5, 'hard', KAEL);
+    const s = fight(560, 700);
+    // Run until a motion is queued (a direction-only frame followed by more queued frames), then
+    // put the CPU in hitstun: the leftover button press must not surface on wake-up.
+    for (let i = 0; i < 40; i++) cpu.step(s, 1);
+    s[P2_BASE + P_STATE] = HITSTUN;
+    for (let i = 0; i < 6; i++) expect(cpu.step(s, 1) & (IN_LP | IN_RP | IN_LK | IN_RK)).toBe(0);
+    s[P2_BASE + P_STATE] = 0;
+    expect(cpu.step(s, 1) & (IN_LP | IN_RP | IN_LK | IN_RK)).toBe(0);
+  });
+
+  it('knows no specials without a character (the training dummy)', () => {
+    const masks = run(new Cpu(9, 'hard'), fight(560, 700), 300);
+    expect(masks.every((m) => (m & (IN_LK | IN_RK)) !== (IN_LK | IN_RK))).toBe(true);
   });
 });

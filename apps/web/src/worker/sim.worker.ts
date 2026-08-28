@@ -224,7 +224,9 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       // Training edits state outside step(), so its stream would not replay faithfully: record only real matches.
       training = m.training ? new Training() : null;
       // Seeded from the match seed so a versus-CPU replay steps back identically.
-      cpu = !m.training && m.cpu ? new Cpu(m.seed | 1, m.cpu) : null;
+      // The CPU always plays P2, so it is handed P2's character: without it the CPU knows no
+      // motion inputs and can never use its own specials or super.
+      cpu = !m.training && m.cpu ? new Cpu(m.seed | 1, m.cpu, chars[1]) : null;
       localReplay = training ? null : { version: 1, seed: m.seed, characters: m.characters, stage: 0, inputDelay: 0, inputs: [] };
       inputs = [0, 0];
       latch[0].reset();
