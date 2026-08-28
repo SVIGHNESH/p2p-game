@@ -4,13 +4,13 @@ import {
   KO_SLOWMO_FRAMES, PR_ACTIVE, PR_X, PR_Y, PR_OWNER, PROJ_BASE, PROJ_SIZE, S_HITSTOP, S_KO_SLOWMO, S_PHASE,
   S_PHASE_T, S_SUDDEN, pbase, type Character, type SimEvent,
 } from '@gamep2p/sim';
-import { clampStage, STAGES, stageRng, type StageDef } from './stages.js';
+import { clampStage, STAGE_BLEED, STAGES, stageRng, type StageDef } from './stages.js';
 import { buildFor, mixPose, poseFor, poseInputFromState, type Pose, type Pt } from './pose.js';
 import { alphaFor, lerpPos, prevBySlot, SIM_MS, SNAP_DIST } from './interp.js';
 import { slowmoActive, slowmoHeld, spanMs } from './slowmo.js';
 import { carryOver } from './pacer.js';
 import { approach, cameraTarget, MIN_ZOOM } from './camera.js';
-import { shakeAdd, shakeInit, shakeStep } from './shake.js';
+import { SHAKE_MAX, shakeAdd, shakeInit, shakeStep } from './shake.js';
 import { drawnTurn, turnStep } from './turn.js';
 import { trailAlpha, trailPush, trailStep, trailWorthy, type TrailSample } from './trail.js';
 import { groundShadow } from './shadow.js';
@@ -164,12 +164,16 @@ export class Arena {
     const g = this.bg;
     g.clear();
     // Sky: banded vertical gradient, then a horizon glow that the silhouettes sit against.
+    // Everything is drawn STAGE_BLEED px wider and taller than the view so the screen shake,
+    // which slides the whole world container, never exposes the clear colour at an edge.
+    const B = STAGE_BLEED;
     const bands = 24;
     for (let i = 0; i < bands; i++) {
       const t = i / (bands - 1);
-      g.rect(0, (FLOOR * i) / bands, VIEW_W, FLOOR / bands + 1).fill({ color: lerpColor(st.skyTop, st.skyBottom, t) });
+      const top = (FLOOR * i) / bands;
+      g.rect(-B, i === 0 ? -B : top, VIEW_W + B * 2, FLOOR / bands + 1 + (i === 0 ? B : 0)).fill({ color: lerpColor(st.skyTop, st.skyBottom, t) });
     }
-    for (let i = 0; i < 6; i++) g.rect(0, FLOOR - 160 + i * 26, VIEW_W, 26).fill({ color: st.horizon, alpha: 0.03 + i * 0.02 });
+    for (let i = 0; i < 6; i++) g.rect(-B, FLOOR - 160 + i * 26, VIEW_W + B * 2, 26).fill({ color: st.horizon, alpha: 0.03 + i * 0.02 });
     // Parallax silhouettes, drawn wider than the view so they can slide with the camera.
     for (const l of this.layers) l.destroy();
     this.layers.length = 0;
@@ -205,12 +209,12 @@ export class Arena {
     this.updateParallax();
     const f = this.floor;
     f.clear();
-    f.rect(0, FLOOR - 2, VIEW_W, 4).fill({ color: st.floorLine, alpha: 0.9 });
-    f.rect(0, FLOOR, VIEW_W, VIEW_H - FLOOR).fill({ color: st.floor });
+    f.rect(-B, FLOOR - 2, VIEW_W + B * 2, 4).fill({ color: st.floorLine, alpha: 0.9 });
+    f.rect(-B, FLOOR, VIEW_W + B * 2, VIEW_H - FLOOR + B).fill({ color: st.floor });
     for (let x = -VIEW_W; x < VIEW_W * 2; x += 80) {
-      f.moveTo(x, FLOOR).lineTo(x - 120, VIEW_H).stroke({ color: 0xffffff, alpha: 0.05, width: 1 });
+      f.moveTo(x, FLOOR).lineTo(x - 120 - (B * 120) / (VIEW_H - FLOOR), VIEW_H + B).stroke({ color: 0xffffff, alpha: 0.05, width: 1 });
     }
-    for (let y = FLOOR + 20; y < VIEW_H; y += 28) f.moveTo(0, y).lineTo(VIEW_W, y).stroke({ color: 0xffffff, alpha: 0.04, width: 1 });
+    for (let y = FLOOR + 20; y < VIEW_H + B; y += 28) f.moveTo(-B, y).lineTo(VIEW_W + B, y).stroke({ color: 0xffffff, alpha: 0.04, width: 1 });
     // Stage bounds markers
     f.rect(38, FLOOR - 80, 4, 80).fill({ color: 0xffffff, alpha: 0.08 });
     f.rect(VIEW_W - 42, FLOOR - 80, 4, 80).fill({ color: 0xffffff, alpha: 0.08 });
@@ -454,7 +458,7 @@ export class Arena {
         break;
       case 'ko':
         this.burst(x, y, 60, 0xffffff, 10);
-        shakeAdd(this.shake, 26, 0, 1);
+        shakeAdd(this.shake, SHAKE_MAX, 0, 1);
         this.flash = 1;
         this.showBanner('K.O.', 110);
         break;

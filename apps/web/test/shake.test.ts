@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { SHAKE_DECAY, shakeAdd, shakeInit, shakeStep } from '../src/render/shake.js';
+import { SHAKE_DECAY, SHAKE_MAX, shakeAdd, shakeInit, shakeStep } from '../src/render/shake.js';
+import { STAGE_BLEED } from '../src/render/stages.js';
 
 const SIM_MS = 1000 / 60;
 
@@ -76,5 +77,23 @@ describe('screen shake', () => {
     for (let i = 0; i < 30; i++) xs.push(shakeStep(s, 2).x);
     expect(Math.max(...xs)).toBeGreaterThan(0);
     expect(Math.min(...xs)).toBeLessThan(0);
+  });
+});
+
+describe('stage bleed', () => {
+  it('covers the largest shake the game can request', () => {
+    // The world container is offset by the shake with no compensating zoom, so the stage has to be
+    // drawn at least SHAKE_MAX px past every view edge or a KO exposes the clear colour.
+    expect(STAGE_BLEED).toBeGreaterThanOrEqual(SHAKE_MAX);
+  });
+
+  it('is never exceeded by a shake, on either axis', () => {
+    const s = shakeInit();
+    shakeAdd(s, SHAKE_MAX, 0, 1);
+    for (let t = 0; t < 600; t += 4) {
+      const o = shakeStep(s, 4);
+      expect(Math.abs(o.x)).toBeLessThanOrEqual(STAGE_BLEED);
+      expect(Math.abs(o.y)).toBeLessThanOrEqual(STAGE_BLEED);
+    }
   });
 });

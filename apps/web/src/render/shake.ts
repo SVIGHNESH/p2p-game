@@ -20,6 +20,12 @@ export const SHAKE_HZ = 26;
 /** The perpendicular axis wobbles at a slower, non-harmonic rate so the motion is not a straight line. */
 export const SHAKE_HZ_CROSS = 17;
 
+/**
+ * Largest amplitude any effect asks for (the KO kick). The stage is drawn with at least this much
+ * bleed outside the view so a shake can never slide the backdrop off and expose the clear colour.
+ */
+export const SHAKE_MAX = 26;
+
 /** Cross-axis amplitude as a fraction of the impact axis. */
 export const SHAKE_CROSS = 0.45;
 

@@ -2,6 +2,16 @@
  * Stage definitions: purely cosmetic, drawn procedurally (no atlases) so they load instantly.
  * Each stage is a set of parallax layers behind the fighters; the sim never reads any of this.
  */
+/**
+ * Extra stage drawn outside the 1280x720 view, in logical px on every side.
+ *
+ * The world container is offset by the screen shake (up to `SHAKE_MAX` px) with no compensating
+ * zoom, so a stage drawn exactly to the view edges slides off on a heavy hit or a KO and shows a
+ * strip of the renderer's clear colour. Everything painted into the sky and the floor is extended
+ * by this much so the shake always has stage under it.
+ */
+export const STAGE_BLEED = 32;
+
 export interface StageLayer {
   /** 0 = pinned to the sky, 1 = moves with the floor. */
   depth: number;
