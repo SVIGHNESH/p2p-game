@@ -575,17 +575,23 @@ test('fighters are repainted once per displayed frame, not once per sim frame', 
   // Let the first draws and the shader compile settle before sampling.
   await page.waitForTimeout(1500);
   // Counted over one window so the three rates are directly comparable.
-  const m = await page.evaluate(() => new Promise<{ paints: number; sim: number; raf: number }>((res) => {
+  const m = await page.evaluate(() => new Promise<{ paints: number; sim: number; raf: number; figures: number }>((res) => {
     const canvas = document.querySelector('canvas') as HTMLCanvasElement;
     const arena = document.querySelector('[data-testid="arena"]') as HTMLElement;
     const p0 = Number(canvas.dataset['paints']);
+    const g0 = Number(canvas.dataset['figureDraws']);
     const s0 = Number(arena.dataset['frame']);
     const t0 = performance.now();
     let raf = 0;
     const f = () => {
       raf++;
       if (performance.now() - t0 < 1500) requestAnimationFrame(f);
-      else res({ paints: Number(canvas.dataset['paints']) - p0, sim: Number(arena.dataset['frame']) - s0, raf });
+      else res({
+        paints: Number(canvas.dataset['paints']) - p0,
+        figures: Number(canvas.dataset['figureDraws']) - g0,
+        sim: Number(arena.dataset['frame']) - s0,
+        raf,
+      });
     };
     requestAnimationFrame(f);
   }));
@@ -593,4 +599,8 @@ test('fighters are repainted once per displayed frame, not once per sim frame', 
   // on the sim path as well would put this at roughly `sim + raf`.
   expect(m.sim).toBeGreaterThan(10);
   expect(m.paints).toBeLessThanOrEqual(Math.round(m.raf * 1.5) + 5);
+  // Figures are still rebuilt while the fight moves, and never more often than a frame is painted
+  // (repaint.ts skips a paint that would rebuild the figure already on screen).
+  expect(m.figures).toBeGreaterThan(0);
+  expect(m.figures).toBeLessThanOrEqual(m.paints * 2);
 });

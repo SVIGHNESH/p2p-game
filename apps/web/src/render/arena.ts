@@ -5,7 +5,7 @@ import {
   S_PHASE_T, S_SUDDEN, pbase, type Character, type SimEvent,
 } from '@gamep2p/sim';
 import { clampStage, STAGES, stageRng, type StageDef } from './stages.js';
-import { buildFor, mixPose, poseFor, poseInputFromState, type Build, type Pose, type Pt } from './pose.js';
+import { buildFor, mixPose, poseFor, poseInputFromState, type Pose, type Pt } from './pose.js';
 import { alphaFor, lerpPos, prevBySlot, SIM_MS, SNAP_DIST } from './interp.js';
 import { slowmoActive, slowmoHeld, spanMs } from './slowmo.js';
 import { carryOver } from './pacer.js';
@@ -14,6 +14,7 @@ import { shakeAdd, shakeInit, shakeStep } from './shake.js';
 import { drawnTurn, turnStep } from './turn.js';
 import { trailAlpha, trailPush, trailStep, trailWorthy, type TrailSample } from './trail.js';
 import { groundShadow } from './shadow.js';
+import { samePose, sameStyle, type FigureStyle } from './repaint.js';
 import { flashScale, reducedMotion, shakeScale } from '../ui/motion.js';
 import { impactStep, impactZoom } from './impact.js';
 import { clampDelta, stepBannerScale, stepFlash, stepSparks, type Spark } from './fx.js';
@@ -28,15 +29,10 @@ const GOLD = 0xf5c542;
 const enum St { Idle = 0, Walk, Crouch, Jump, Attack, Hitstun, Blockstun, Knockdown, Getup, Dash, Backdash, Throwing, Thrown, KO, Win }
 
 interface Pos { x: number; y: number }
-/** Everything about a fighter's look that comes from the sim frame rather than from its pose. */
-interface FighterStyle {
-  build: Build;
-  color: number;
-  dark: number;
-  inBlock: boolean;
-  /** Active-frames hitbox of the current move, for the strike glow, or null. */
-  strike: { x: number; y: number; w: number; h: number; kick: boolean; base: number } | null;
-}
+/**
+ * Everything about a fighter's look that comes from the sim frame rather than from its pose lives
+ * in `FigureStyle` (render/repaint.ts), next to the equality test that gates the repaint.
+ */
 interface ProjDraw { /** Sim projectile slot, the identity that pairs this frame's record with the previous one. */ slot: number; x: number; y: number; color: number }
 
 /** Pixi renderer for the fight. Reads a state snapshot each frame; owns only cosmetic state. */
@@ -93,7 +89,14 @@ export class Arena {
   /** Poses of the last two sim frames; the ticker blends them so limbs move at display rate. */
   private prevPose: [Pose | null, Pose | null] = [null, null];
   private curPose: [Pose | null, Pose | null] = [null, null];
-  private style: [FighterStyle | null, FighterStyle | null] = [null, null];
+  private style: [FigureStyle | null, FigureStyle | null] = [null, null];
+  /**
+   * Pose, style and shadow height the figure on screen was last actually built from. A display
+   * frame that would rebuild an identical figure is skipped instead (see repaint.ts).
+   */
+  private drawnPose: [Pose | null, Pose | null] = [null, null];
+  private drawnStyle: [FigureStyle | null, FigureStyle | null] = [null, null];
+  private drawnShadowY: [number, number] = [NaN, NaN];
   private prevProj: ProjDraw[] = [];
   private curProj: ProjDraw[] = [];
   private prevCam = VIEW_W / 2;
@@ -372,8 +375,8 @@ export class Arena {
     g.ellipse(0, FLOOR - y, rx, ry).fill({ color: 0x000000, alpha });
   }
 
-  /** Draw the figure for one player from an already-blended pose at an already-interpolated height. */
-  private paintFighter(p: 0 | 1, pose: Pose, y: number): void {
+  /** Draw the figure for one player from an already-blended pose. */
+  private paintFighter(p: 0 | 1, pose: Pose): void {
     const g = this.fighters[p]!;
     const { build, color, dark, inBlock, strike } = this.style[p]!;
 
@@ -466,7 +469,11 @@ export class Arena {
   private interpolate(a: number): void {
     // Test hook: how many times the fighters were actually painted (see the render-cost e2e).
     this.paints++;
-    if (this.app.canvas) (this.app.canvas as HTMLCanvasElement).dataset['paints'] = String(this.paints);
+    if (this.app.canvas) {
+      const ds = (this.app.canvas as HTMLCanvasElement).dataset;
+      ds['paints'] = String(this.paints);
+      ds['figureDraws'] = String(this.figureDraws);
+    }
     for (let p = 0 as 0 | 1; p < 2; p = (p + 1) as 0 | 1) {
       const prev = this.prevPos[p]!;
       const cur = this.curPos[p]!;
@@ -479,13 +486,22 @@ export class Arena {
       this.shadows[p]!.position.set(x, y);
       const curPose = this.curPose[p];
       if (!curPose || !this.style[p]) continue;
-      this.paintShadow(p, y);
+      // The shadow depends on height alone, so it is rebuilt only when the fighter changes it.
+      if (this.drawnShadowY[p] !== y) { this.paintShadow(p, y); this.drawnShadowY[p] = y; }
       this.paintTrail(p);
       // A warp (round reset, throw) snaps the position, so the pose must snap with it rather than
       // smear the figure through a blend of two unrelated stances.
       const prevPose = this.prevPose[p];
       const snapped = Math.abs(cur.x - prev.x) > SNAP_DIST || Math.abs(cur.y - prev.y) > SNAP_DIST;
-      this.paintFighter(p, prevPose && !snapped ? mixPose(prevPose, curPose, a) : curPose, y);
+      const pose = prevPose && !snapped ? mixPose(prevPose, curPose, a) : curPose;
+      const style = this.style[p]!;
+      // Hitstop, KO slow-motion, a pause and a knockdown all hand the ticker the figure that is
+      // already on screen; re-tessellating it cannot change a pixel, so don't (see repaint.ts).
+      if (samePose(this.drawnPose[p], pose) && sameStyle(this.drawnStyle[p], style)) continue;
+      this.drawnPose[p] = pose;
+      this.drawnStyle[p] = style;
+      this.figureDraws++;
+      this.paintFighter(p, pose);
     }
     this.projectiles.clear();
     for (let i = 0; i < this.curProj.length; i++) {
@@ -512,6 +528,8 @@ export class Arena {
 
   /** Count of display-rate fighter repaints; mirrored onto the canvas as `data-paints`. */
   private paints = 0;
+  /** Count of figures actually rebuilt, i.e. paints that were not skipped by repaint.ts. */
+  private figureDraws = 0;
 
   private bannerT = 0;
   private showBanner(text: string, frames: number): void {
