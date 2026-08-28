@@ -169,7 +169,8 @@ test('gamepads drive the title menu and character select (pad 0 = P1, pad 1 = P2
     await page.waitForTimeout(120);
   };
   await openTitle(page);
-  // Title order: Local Versus, Versus CPU, Training - two dpad downs to reach Training.
+  // Title order: Local Versus, Versus CPU, Arcade, Training - three dpad downs to reach Training.
+  await press(0, [13]);
   await press(0, [13]);
   await press(0, [13]);
   await press(0, [0]); // A -> confirm
@@ -350,6 +351,31 @@ test('versus CPU: the difficulty cycles on the title and the AI fights a real ma
   const hp = await page.locator('.hp-fill').first().getAttribute('data-hp');
   expect(Number(hp)).toBeLessThan(1);
   await page.screenshot({ path: 'test-results/versus-cpu.png' });
+});
+
+test('arcade: one pick starts a ladder bout against the previewed opponent', async ({ page }) => {
+  await openTitle(page);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.screenshot({ path: 'test-results/arcade-title.png' });
+  await page.keyboard.press('Enter');
+  const sel = page.getByTestId('select');
+  await expect(sel).toHaveAttribute('data-arcade', '1');
+  // Only P1 picks; the P2 panel previews the first rung of that fighter's ladder and follows the cursor.
+  await expect(sel).toHaveAttribute('data-cursor', '01');
+  await page.keyboard.press('KeyD');
+  await expect(sel).toHaveAttribute('data-cursor', '10');
+  await page.keyboard.press('KeyA');
+  await expect(sel).toHaveAttribute('data-cursor', '01');
+  await page.screenshot({ path: 'test-results/arcade-select.png' });
+  // A single lock-in is enough - there is no P2 to wait for.
+  await page.keyboard.press('KeyU');
+  await expect(page.getByTestId('reveal')).toBeVisible();
+  await expectFightStarted(page);
+  await expect(page.getByTestId('arcade-banner')).toHaveText('Arcade - fight 1 / 3');
+  await expect(page.getByTestId('cpu-tag')).toHaveText('CPU easy');
+  await expect(page.getByTestId('arena')).toHaveAttribute('data-p2', 'brak');
+  await page.screenshot({ path: 'test-results/arcade.png' });
 });
 
 test('menu navigation is audible: cursor, confirm and lock cues fire', async ({ page }) => {

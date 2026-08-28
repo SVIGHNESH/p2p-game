@@ -5,6 +5,8 @@ import { useMenu } from './useMenu.js';
 interface Props {
   winner: number; p1: string; p2: string;
   rematch: (() => void) | null;
+  /** Label for the rematch row; arcade uses it for "Next fight" / "Try again". */
+  rematchLabel?: string | undefined;
   /** Save the match's input stream as a replay file; null when none was recorded. */
   download?: (() => void) | null;
   back: () => void;
@@ -12,9 +14,9 @@ interface Props {
   status?: string | null;
 }
 
-export function Results({ winner, p1, p2, rematch, download, back, reason, status }: Props) {
+export function Results({ winner, p1, p2, rematch, rematchLabel, download, back, reason, status }: Props) {
   const items: Array<[string, () => void]> = [];
-  if (rematch) items.push(['Rematch', rematch]);
+  if (rematch) items.push([rematchLabel ?? 'Rematch', rematch]);
   if (download) items.push(['Download replay', download]);
   items.push(['Back to title', back]);
   const onSelect = useCallback((i: number) => items[i]![1](), [items]);

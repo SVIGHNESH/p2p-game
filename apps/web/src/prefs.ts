@@ -177,3 +177,18 @@ export function saveMotion(v: unknown, storage: Pick<Storage, 'setItem'> = local
   storage.setItem(MOTION_KEY, m);
   return m;
 }
+
+const ARCADE_BEST_KEY = 'gamep2p.arcadeBest.v1';
+
+/** Most bouts ever cleared in a single arcade run; shown on the Title row. */
+export function loadArcadeBest(storage: Pick<Storage, 'getItem'> = localStorage): number {
+  const n = Number(storage.getItem(ARCADE_BEST_KEY));
+  return Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+/** Records `v` only when it beats the stored best, and returns the resulting best. */
+export function saveArcadeBest(v: number, storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage): number {
+  const best = Math.max(loadArcadeBest(storage), Number.isInteger(v) && v > 0 ? v : 0);
+  storage.setItem(ARCADE_BEST_KEY, String(best));
+  return best;
+}

@@ -17,13 +17,13 @@ import { escapeAction, shouldAutoPause } from './pause.js';
 import type { CpuDifficulty } from '../worker/cpu.js';
 import { IN_DOWN, IN_LEFT, IN_RIGHT, IN_UP, IN_LP, IN_RP, IN_LK, IN_RK, ROUNDS_TO_WIN } from '@gamep2p/sim';
 
-interface Props { p1: CharacterId; p2: CharacterId; seed: number; /** Cosmetic stage index (see render/stages.ts). */ stage: number; training: boolean; /** Versus CPU: the worker drives P2 at this difficulty. */ cpu?: CpuDifficulty | undefined; online?: OnlineStart; /** Playback of a recorded stream instead of a live match. */ replay?: Replay; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
+interface Props { p1: CharacterId; p2: CharacterId; seed: number; /** Cosmetic stage index (see render/stages.ts). */ stage: number; training: boolean; /** Versus CPU: the worker drives P2 at this difficulty. */ cpu?: CpuDifficulty | undefined; /** Arcade progress line under the timer, e.g. "Arcade - fight 2 / 3". */ banner?: string | null; online?: OnlineStart; /** Playback of a recorded stream instead of a live match. */ replay?: Replay; onEnd: (winner: number, replay: Replay | null, reason?: string) => void; onQuit: () => void }
 
 const PHASE_MATCH_END = 3;
 /** Shift+Left/Right seek distance during playback (5 s). */
 const SEEK_FRAMES = 300;
 
-export function Fight({ p1, p2, seed, stage, training, cpu, online, replay, onEnd, onQuit }: Props) {
+export function Fight({ p1, p2, seed, stage, training, cpu, banner, online, replay, onEnd, onQuit }: Props) {
   const [stats, setStats] = useState<NetStats | null>(null);
   const [confirmQuit, setConfirmQuit] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -226,7 +226,7 @@ export function Fight({ p1, p2, seed, stage, training, cpu, online, replay, onEn
     <div className="flex h-full w-full items-center justify-center bg-black">
       <div className="relative" style={{ width: VIEW_W, height: VIEW_H, transform: `scale(${scale})`, transformOrigin: 'center' }}>
         <div ref={host} data-testid="arena" data-p1={p1} data-p2={p2} className="absolute inset-0" />
-        {hud && <Hud hud={hud} ghost={[ghost.current[0].value, ghost.current[1].value]} p1={p1} p2={p2} cpu={cpu} />}
+        {hud && <Hud hud={hud} ghost={[ghost.current[0].value, ghost.current[1].value]} p1={p1} p2={p2} cpu={cpu} banner={banner ?? null} />}
         {training && <InputDisplay inputs={inputs} />}
         {training && <TrainingBadge dummy={dummy} advantage={advantage} />}
         {online && stats && <NetBadge stats={stats} local={online.local} bridged={bridged} />}
@@ -263,7 +263,7 @@ export function Fight({ p1, p2, seed, stage, training, cpu, online, replay, onEn
   );
 }
 
-function Hud({ hud, ghost, p1, p2, cpu }: { hud: HudState; ghost: [number, number]; p1: string; p2: string; /** Versus CPU difficulty, tagged on the P2 plate. */ cpu?: CpuDifficulty | undefined }) {
+function Hud({ hud, ghost, p1, p2, cpu, banner }: { hud: HudState; ghost: [number, number]; p1: string; p2: string; /** Versus CPU difficulty, tagged on the P2 plate. */ cpu?: CpuDifficulty | undefined; /** Arcade progress line under the round counter. */ banner?: string | null }) {
   const low = hud.timer <= 10;
   return (
     <div className="pointer-events-none absolute inset-x-0 top-0 select-none px-8 pt-6">
@@ -276,6 +276,7 @@ function Hud({ hud, ghost, p1, p2, cpu }: { hud: HudState; ghost: [number, numbe
         <Health side={1} value={hud.hp[1]} ghost={ghost[1]} wins={hud.wins[1]} name={p2} tag={cpu ? `CPU ${cpu}` : null} combo={hud.combo[1]} superAt={superThreshold(CHARACTERS[p2])} />
       </div>
       <div className="mt-1 text-center text-[11px] uppercase tracking-[0.3em] text-mist">Round {hud.round + 1}</div>
+      {banner && <div data-testid="arcade-banner" className="mt-0.5 text-center font-ui text-[10px] uppercase tracking-[0.35em] text-gold/85">{banner}</div>}
     </div>
   );
 }

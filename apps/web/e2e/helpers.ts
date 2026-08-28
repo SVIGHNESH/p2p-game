@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
-/** Title menu order (Title.tsx): Local Versus, Versus CPU, Training, Play Online, Watch Replay, Settings. */
-export const MENU = { local: 0, cpu: 1, training: 2, online: 3, replay: 4, settings: 5 } as const;
+/** Title menu order (Title.tsx): Local Versus, Versus CPU, Arcade, Training, Play Online, Watch Replay, Settings. */
+export const MENU = { local: 0, cpu: 1, arcade: 2, training: 3, online: 4, replay: 5, settings: 6 } as const;
 
 export async function openTitle(page: Page) {
   await page.goto('/');

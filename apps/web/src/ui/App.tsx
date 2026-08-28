@@ -16,14 +16,15 @@ import { clampStage } from '../render/stages.js';
 import type { CpuDifficulty } from '../worker/cpu.js';
 import { playScreenMusic } from '../audio/music.js';
 import { applyReducedMotion, resolveMotion, screenTransition, systemReducedMotion } from './motion.js';
-import { loadMotion } from '../prefs.js';
+import { loadMotion, saveArcadeBest } from '../prefs.js';
+import { advanceArcade, arcadeBout, arcadeCleared, arcadeLabel, ARCADE_BOUTS, type ArcadeRun } from './arcade.js';
 
 export type Screen =
   | { name: 'loading' }
   | { name: 'title' }
-  | { name: 'select'; training: boolean; /** Versus CPU: P2 is driven by the AI at this difficulty. */ cpu?: CpuDifficulty | undefined }
-  | { name: 'fight'; p1: CharacterId; p2: CharacterId; seed: number; stage: number; training: boolean; cpu?: CpuDifficulty | undefined }
-  | { name: 'results'; winner: number; p1: CharacterId; p2: CharacterId; seed: number; stage: number; training: boolean; cpu?: CpuDifficulty | undefined; replay: Replay | null }
+  | { name: 'select'; training: boolean; /** Versus CPU: P2 is driven by the AI at this difficulty. */ cpu?: CpuDifficulty | undefined; /** Arcade: P1 alone picks, the ladder supplies every opponent. */ arcade?: boolean | undefined }
+  | { name: 'fight'; p1: CharacterId; p2: CharacterId; seed: number; stage: number; training: boolean; cpu?: CpuDifficulty | undefined; arcade?: ArcadeRun | undefined }
+  | { name: 'results'; winner: number; p1: CharacterId; p2: CharacterId; seed: number; stage: number; training: boolean; cpu?: CpuDifficulty | undefined; arcade?: ArcadeRun | undefined; replay: Replay | null }
   | { name: 'lobby' }
   | { name: 'online-fight'; start: OnlineStart }
   | { name: 'online-results'; winner: number; start: OnlineStart; reason: string | null; replay: Replay | null }
@@ -49,6 +50,16 @@ export function App() {
     window.addEventListener('gamep2p:motion', sync);
     return () => { mq.removeEventListener('change', sync); window.removeEventListener('gamep2p:motion', sync); };
   }, []);
+  // Arcade: every bout is an ordinary versus-CPU match built from the ladder, so the run state
+  // is just { player, bout } handed forward through the fight and results screens.
+  const startBout = useCallback((run: ArcadeRun) => {
+    const b = arcadeBout(run);
+    setScreen({ name: 'fight', p1: run.player, p2: b.opponent, seed: (Math.random() * 0xffffffff) >>> 0, stage: b.stage, training: false, cpu: b.difficulty, arcade: run });
+  }, []);
+  // A finished arcade bout records the run's reach before the results screen offers its next step.
+  useEffect(() => {
+    if (screen.name === 'results' && screen.arcade) saveArcadeBest(arcadeCleared(screen.arcade, screen.winner));
+  }, [screen]);
   const trans = screenTransition(reduced);
   return (
     <div className="atmosphere relative h-full w-full">
@@ -63,7 +74,7 @@ export function App() {
         >
           {screen.name === 'loading' && <Loading done={afterBoot} />}
           {screen.name === 'title' && <Title go={setScreen} />}
-          {screen.name === 'select' && <CharacterSelect training={screen.training} cpu={screen.cpu} go={setScreen} back={() => setScreen({ name: 'title' })} />}
+          {screen.name === 'select' && <CharacterSelect training={screen.training} cpu={screen.cpu} arcade={screen.arcade} go={setScreen} back={() => setScreen({ name: 'title' })} />}
           {screen.name === 'lobby' && <Lobby go={setScreen} back={() => setScreen({ name: 'title' })} initialRoom={roomFromHash(location.hash)} />}
           {screen.name === 'online-fight' && (
             <Fight
@@ -94,7 +105,8 @@ export function App() {
           {screen.name === 'fight' && (
             <Fight
               p1={screen.p1} p2={screen.p2} seed={screen.seed} stage={screen.stage} training={screen.training} cpu={screen.cpu}
-              onEnd={(winner, replay) => setScreen({ name: 'results', winner, p1: screen.p1, p2: screen.p2, seed: screen.seed, stage: screen.stage, training: screen.training, cpu: screen.cpu, replay })}
+              banner={screen.arcade ? arcadeLabel(screen.arcade) : null}
+              onEnd={(winner, replay) => setScreen({ name: 'results', winner, p1: screen.p1, p2: screen.p2, seed: screen.seed, stage: screen.stage, training: screen.training, cpu: screen.cpu, arcade: screen.arcade, replay })}
               onQuit={() => setScreen({ name: 'title' })}
             />
           )}
@@ -102,7 +114,9 @@ export function App() {
             <Results
               winner={screen.winner} p1={screen.p1} p2={screen.p2}
               download={screen.replay ? () => downloadReplay(screen.replay!) : null}
-              rematch={() => setScreen({ name: 'fight', p1: screen.p1, p2: screen.p2, seed: (Math.random() * 0xffffffff) >>> 0, stage: screen.stage, training: screen.training, cpu: screen.cpu })}
+              rematch={screen.arcade ? arcadeNext(screen.arcade, screen.winner, startBout) : () => setScreen({ name: 'fight', p1: screen.p1, p2: screen.p2, seed: (Math.random() * 0xffffffff) >>> 0, stage: screen.stage, training: screen.training, cpu: screen.cpu })}
+              rematchLabel={screen.arcade ? (screen.winner === 0 ? 'Next fight' : 'Try again') : 'Rematch'}
+              status={screen.arcade ? arcadeStatus(screen.arcade, screen.winner) : null}
               back={() => setScreen({ name: 'title' })}
             />
           )}
@@ -110,4 +124,18 @@ export function App() {
       </AnimatePresence>
     </div>
   );
+}
+
+/** Results action for an arcade bout: the next fight after a win, a retry after a loss, none on a clear. */
+function arcadeNext(run: ArcadeRun, winner: number, start: (r: ArcadeRun) => void): (() => void) | null {
+  if (winner !== 0) return () => start(run);
+  const next = advanceArcade(run);
+  return next ? () => start(next) : null;
+}
+
+/** Line under the results menu: how far this run got. */
+function arcadeStatus(run: ArcadeRun, winner: number): string {
+  const cleared = arcadeCleared(run, winner);
+  if (cleared >= ARCADE_BOUTS) return `Arcade clear - all ${ARCADE_BOUTS} fights won`;
+  return winner === 0 ? `${arcadeLabel(run)} won` : `Run over - ${cleared} / ${ARCADE_BOUTS} cleared`;
 }

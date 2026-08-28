@@ -233,13 +233,21 @@ Screens:
    The screen stays up at least `LOADING_MIN_MS` (600 ms) so the bar reads as a bar; a WebGL or Worker failure keeps the screen with the message and a RETRY button instead of a blank arena later.
    Test hooks: `data-testid=loading` with `data-error`, `loading-step`, `loading-error`.
    Static assets are served compressed by Caddy; if real atlases arrive later they join the step list here (budget < 30 MB).
-2. **Title** - logo, animated background, Local Versus / Versus CPU / Training / Play Online / Watch Replay / Settings, plus the stage card (screen 5).
+2. **Title** - logo, animated background, Local Versus / Versus CPU / Arcade / Training / Play Online / Watch Replay / Settings, plus the stage card (screen 5).
    The Versus CPU row carries a difficulty chip (`data-testid=cpu-difficulty`, `data-difficulty`); `A`/`D` (or the arrows, or a click on the chip) cycles easy -> normal -> hard while that row is selected and the choice persists in `gamep2p.cpuDifficulty.v1`.
+   The Arcade row shows the best run so far (`data-testid=arcade-best`, `data-best`) once one bout has ever been cleared.
+
+   **Arcade mode** (`src/ui/arcade.ts`) is a three-fight single-player ladder.
+   `arcadeLadder(player)` is pure and deterministic: the other roster members in order at `easy` then `normal`, and a mirror match against the player's own fighter at `hard`, each bout on its own stage.
+   A run is only `{ player, bout }`; every bout is an ordinary versus-CPU match (recorded and replayable), so the sim, netcode and replay paths are untouched.
+   The fight HUD carries the progress line under the round counter (`data-testid=arcade-banner`), and the results screen chains the run: `Next fight` after a win, `Try again` after a loss, and no continuation once the ladder is cleared, with the reach summarised under the menu.
+   `gamep2p.arcadeBest.v1` records the most bouts ever cleared in one run and only ever grows.
 3. **Online lobby** - Create room (6-char code + copy invite link) / Join room (paste invite link).
    Shows: signaling -> waiting for opponent -> connecting P2P -> connected (direct / relayed).
    Fighter pick and ready-up live on the same screen (v1 merges character select into the lobby); the opponent's pick and ready state update live.
-4. **Character select** (`src/ui/CharacterSelect.tsx`) - Local Versus, Versus CPU and Training go through it; online keeps the merged lobby pick.
+4. **Character select** (`src/ui/CharacterSelect.tsx`) - Local Versus, Versus CPU, Arcade and Training go through it; online keeps the merged lobby pick.
    In the single-player modes (training and versus CPU, `data-cpu` carries the difficulty) P1's controls pick P2 as well, once P1 has locked in.
+   In arcade (`data-arcade=1`) only P1 picks: the P2 panel previews the first rung of the hovered fighter's ladder and a single lock-in starts the run.
    One shared grid, two cursors at once: P1 moves with `A`/`D`, locks in with `U`/`J` (or Enter/Space) and unlocks with `I`/`K`; P2 moves with the arrows, locks with `Numpad4`/`Numpad5`/`NumpadEnter` and unlocks with `Numpad1`/`Numpad2`.
    Gamepads: pad 0 moves P1 with dpad/stick left-right, locks with `A`/`X`, and `B`/`Y` unlocks or backs out like `Esc`; pad 1 does the same for P2 (in training pad 0 drives the dummy after P1 locks, like the keys).
    Clicking a cell moves P1's cursor (right-click moves P2's) and each side panel has a LOCK IN button.

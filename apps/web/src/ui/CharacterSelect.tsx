@@ -8,6 +8,7 @@ import { loadStage } from '../prefs.js';
 import { STAGE_COUNT } from '../render/stages.js';
 import { NAV, pollPads } from '../input/padNav.js';
 import type { CpuDifficulty } from '../worker/cpu.js';
+import { arcadeLadder } from './arcade.js';
 
 /** Frames the VS reveal stays up before the fight mounts. */
 export const REVEAL_MS = 1400;
@@ -19,14 +20,17 @@ const P2_LEFT = ['ArrowLeft'], P2_RIGHT = ['ArrowRight'], P2_OK = ['Numpad4', 'N
  * Character select: one shared grid, two cursors moving at once, each side locks in on its own attack keys.
  * In training the P1 keys drive the dummy's cursor once P1 has locked in.
  */
-export function CharacterSelect({ training, cpu, go, back }: { training: boolean; cpu?: CpuDifficulty | undefined; go: (s: Screen) => void; back: () => void }) {
+export function CharacterSelect({ training, cpu, arcade, go, back }: { training: boolean; cpu?: CpuDifficulty | undefined; arcade?: boolean | undefined; go: (s: Screen) => void; back: () => void }) {
   // Single-player modes (training, versus CPU): P1's controls also pick P2 once P1 has locked in.
-  const solo = training || cpu !== undefined;
+  // Arcade picks only P1 - the ladder supplies the opponent - so P2's side is a preview.
+  const solo = !arcade && (training || cpu !== undefined);
   const [cursor, setCursor] = useState<[number, number]>([0, 1]);
   const [ready, setReady] = useState<[boolean, boolean]>([false, false]);
   const st = useRef({ cursor, ready });
   st.current = { cursor, ready };
-  const both = ready[0] && ready[1];
+  const both = ready[0] && (arcade === true || ready[1]);
+  // In arcade the P2 panel previews the first rung of the ladder for whoever P1 is hovering.
+  const p2Index = arcade ? CHARACTER_IDS.indexOf(arcadeLadder(CHARACTER_IDS[cursor[0]]!)[0]!.opponent) : cursor[1];
 
   useEffect(() => {
     const move = (p: 0 | 1, d: number) => {
@@ -84,11 +88,18 @@ export function CharacterSelect({ training, cpu, go, back }: { training: boolean
   useEffect(() => {
     if (!both) return;
     const t = setTimeout(() => {
-      const p1 = CHARACTER_IDS[st.current.cursor[0]]!, p2 = CHARACTER_IDS[st.current.cursor[1]]!;
+      const p1 = CHARACTER_IDS[st.current.cursor[0]]!;
+      // Arcade: the ladder's first bout supplies the opponent, difficulty and stage.
+      if (arcade) {
+        const b = arcadeLadder(p1)[0]!;
+        go({ name: 'fight', p1, p2: b.opponent, seed: (Math.random() * 0xffffffff) >>> 0, stage: b.stage, training: false, cpu: b.difficulty, arcade: { player: p1, bout: 0 } });
+        return;
+      }
+      const p2 = CHARACTER_IDS[st.current.cursor[1]]!;
       go({ name: 'fight', p1, p2, seed: (Math.random() * 0xffffffff) >>> 0, stage: loadStage(localStorage, STAGE_COUNT), training, cpu });
     }, REVEAL_MS);
     return () => clearTimeout(t);
-  }, [both, go, training, cpu]);
+  }, [both, go, training, cpu, arcade]);
 
   const click = (p: 0 | 1, i: number) => {
     if (ready[p]) return;
@@ -101,7 +112,7 @@ export function CharacterSelect({ training, cpu, go, back }: { training: boolean
   };
 
   return (
-    <div className="title-bg relative h-full w-full overflow-hidden" data-testid="select" data-ready={`${ready[0] ? 1 : 0}${ready[1] ? 1 : 0}`} data-cursor={`${cursor[0]}${cursor[1]}`} data-training={training ? 1 : 0} data-cpu={cpu ?? ''}>
+    <div className="title-bg relative h-full w-full overflow-hidden" data-testid="select" data-ready={`${ready[0] ? 1 : 0}${ready[1] ? 1 : 0}`} data-cursor={`${cursor[0]}${p2Index}`} data-training={training ? 1 : 0} data-cpu={cpu ?? ''} data-arcade={arcade ? 1 : 0}>
       <div className="scanlines absolute inset-0 opacity-70" />
       <motion.div className="absolute inset-y-0 left-0 w-1/2 bg-p1/10" style={{ clipPath: 'polygon(0 0, 100% 0, 85% 100%, 0 100%)' }} initial={{ x: -200 }} animate={{ x: 0 }} transition={{ duration: 0.6, ease: [0.2, 0.8, 0.2, 1] }} />
       <motion.div className="absolute inset-y-0 right-0 w-1/2 bg-p2/10" style={{ clipPath: 'polygon(15% 0, 100% 0, 100% 100%, 0 100%)' }} initial={{ x: 200 }} animate={{ x: 0 }} transition={{ duration: 0.6, ease: [0.2, 0.8, 0.2, 1] }} />
@@ -109,7 +120,7 @@ export function CharacterSelect({ training, cpu, go, back }: { training: boolean
       <div className="relative z-10 flex h-full flex-col px-[6vw] py-[5vh]">
         <motion.div className="text-center" initial={{ y: -20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.1 }}>
           <div className="display text-[clamp(48px,7vw,88px)] leading-none text-white">CHOOSE YOUR <span className="text-gold">FIGHTER</span></div>
-          <div className="mt-1 text-xs uppercase tracking-[0.35em] text-mist">{training ? 'Training - pick yourself, then the dummy' : cpu ? `Versus CPU (${cpu}) - pick yourself, then your opponent` : 'Local versus - both players pick at once'}</div>
+          <div className="mt-1 text-xs uppercase tracking-[0.35em] text-mist">{arcade ? 'Arcade - pick your fighter, the ladder picks the rest' : training ? 'Training - pick yourself, then the dummy' : cpu ? `Versus CPU (${cpu}) - pick yourself, then your opponent` : 'Local versus - both players pick at once'}</div>
         </motion.div>
 
         <div className="flex flex-1 items-center justify-between gap-8">
@@ -119,7 +130,7 @@ export function CharacterSelect({ training, cpu, go, back }: { training: boolean
             <div className="grid grid-cols-3 gap-4">
               {CHARACTER_IDS.map((id, i) => {
                 const f = FIGHTERS[id];
-                const c1 = cursor[0] === i, c2 = cursor[1] === i;
+                const c1 = cursor[0] === i, c2 = p2Index === i;
                 return (
                   <div key={id} className="relative">
                     <button data-testid={`cell-${id}`} onClick={() => click(solo && ready[0] ? 1 : 0, i)} onContextMenu={(e) => { e.preventDefault(); click(1, i); }}
@@ -139,18 +150,20 @@ export function CharacterSelect({ training, cpu, go, back }: { training: boolean
             <div className="display text-6xl text-gold">VS</div>
           </motion.div>
 
-          <Panel p={1} id={CHARACTER_IDS[cursor[1]]!} ready={ready[1]} onToggle={() => toggle(1)} />
+          <Panel p={1} id={CHARACTER_IDS[p2Index]!} ready={arcade ? ready[0] : ready[1]} onToggle={() => { if (!arcade) toggle(1); }} action={arcade ? 'FIRST OPPONENT' : undefined} />
         </div>
 
         <div className="flex justify-between text-xs uppercase tracking-widest text-mist">
           <span className="text-p1/90">P1 <kbd>A</kbd> <kbd>D</kbd> move · <kbd>U</kbd>/<kbd>J</kbd> lock in · <kbd>I</kbd>/<kbd>K</kbd> unlock</span>
           <span><kbd>Esc</kbd> back</span>
-          <span className="text-p2/90">P2 <kbd>←</kbd> <kbd>→</kbd> move · <kbd>Num4</kbd>/<kbd>Num5</kbd> lock in · <kbd>Num1</kbd>/<kbd>Num2</kbd> unlock</span>
+          {arcade
+            ? <span className="text-gold/90">Ladder: easy · normal · hard, finishing against your own fighter</span>
+            : <span className="text-p2/90">P2 <kbd>←</kbd> <kbd>→</kbd> move · <kbd>Num4</kbd>/<kbd>Num5</kbd> lock in · <kbd>Num1</kbd>/<kbd>Num2</kbd> unlock</span>}
         </div>
       </div>
 
       <AnimatePresence>
-        {both && <Reveal p1={CHARACTER_IDS[cursor[0]]!} p2={CHARACTER_IDS[cursor[1]]!} />}
+        {both && <Reveal p1={CHARACTER_IDS[cursor[0]]!} p2={CHARACTER_IDS[p2Index]!} />}
       </AnimatePresence>
     </div>
   );
@@ -169,7 +182,7 @@ function Cursor({ p, locked }: { p: 0 | 1; locked: boolean }) {
   );
 }
 
-function Panel({ p, id, ready, onToggle }: { p: 0 | 1; id: CharacterId; ready: boolean; onToggle: () => void }) {
+function Panel({ p, id, ready, onToggle, action }: { p: 0 | 1; id: CharacterId; ready: boolean; onToggle: () => void; /** Overrides the LOCK IN label where the side is not the player's to lock (arcade's P2). */ action?: string | undefined }) {
   const f = FIGHTERS[id];
   const text = p === 0 ? 'text-p1' : 'text-p2';
   const fill = p === 0 ? 'bg-p1' : 'bg-p2';
@@ -197,7 +210,7 @@ function Panel({ p, id, ready, onToggle }: { p: 0 | 1; id: CharacterId; ready: b
         </motion.div>
       </AnimatePresence>
       <button onClick={onToggle} className={`display mt-5 w-full border-2 py-2 text-2xl transition-colors ${ready ? 'border-gold bg-gold text-ink' : 'border-white/25 text-white/80 hover:border-gold hover:text-gold'}`}>
-        {ready ? 'LOCKED IN' : 'LOCK IN'}
+        {action ?? (ready ? 'LOCKED IN' : 'LOCK IN')}
       </button>
     </motion.div>
   );
