@@ -70,3 +70,18 @@ export function sameStyle(a: FigureStyle | null | undefined, b: FigureStyle): bo
   if (x === null || y === null) return x === y;
   return x.x === y.x && x.y === y.y && x.w === y.w && x.h === y.h && x.kick === y.kick && x.base === y.base;
 }
+
+/**
+ * Idle-layer gating for the afterimage, projectile and FX `Graphics`.
+ *
+ * These three layers are rebuilt from scratch on the same display-rate ticker as the figures, and
+ * for most of a match all three are empty: no fireball is out, nobody is moving fast enough to
+ * leave a ghost, and no hit has thrown sparks. `Graphics.clear()` on an already-empty layer still
+ * dirties it and costs a batch rebuild, so an empty layer that was empty last frame is left alone.
+ *
+ * The `wasEmpty` half is what makes this safe: the frame a layer drains it is still cleared once,
+ * so nothing stale can survive on screen.
+ */
+export function needsRepaint(nowEmpty: boolean, wasEmpty: boolean): boolean {
+  return !nowEmpty || !wasEmpty;
+}

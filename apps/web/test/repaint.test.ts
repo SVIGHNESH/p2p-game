@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { samePose, sameStyle, type FigureStyle } from '../src/render/repaint.js';
+import { needsRepaint, samePose, sameStyle, type FigureStyle } from '../src/render/repaint.js';
 import { mixPose, type Pose } from '../src/render/pose.js';
 
 const pose = (): Pose => ({
@@ -86,5 +86,20 @@ describe('sameStyle', () => {
     expect(sameStyle(glowing, { ...style(), strike: { ...strike } })).toBe(true);
     expect(sameStyle(glowing, { ...style(), strike: { ...strike, w: 44 } })).toBe(false);
     expect(sameStyle(glowing, { ...style(), strike: { ...strike, kick: true } })).toBe(false);
+  });
+});
+
+describe('needsRepaint (idle layer gating)', () => {
+  it('skips only when the layer is empty and was already empty', () => {
+    expect(needsRepaint(true, true)).toBe(false);
+  });
+
+  it('clears once on the frame a layer drains', () => {
+    expect(needsRepaint(true, false)).toBe(true);
+  });
+
+  it('always repaints a non-empty layer', () => {
+    expect(needsRepaint(false, true)).toBe(true);
+    expect(needsRepaint(false, false)).toBe(true);
   });
 });

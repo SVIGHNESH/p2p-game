@@ -14,7 +14,7 @@ import { shakeAdd, shakeInit, shakeStep } from './shake.js';
 import { drawnTurn, turnStep } from './turn.js';
 import { trailAlpha, trailPush, trailStep, trailWorthy, type TrailSample } from './trail.js';
 import { groundShadow } from './shadow.js';
-import { samePose, sameStyle, type FigureStyle } from './repaint.js';
+import { needsRepaint, samePose, sameStyle, type FigureStyle } from './repaint.js';
 import { flashScale, reducedMotion, shakeScale } from '../ui/motion.js';
 import { impactStep, impactZoom } from './impact.js';
 import { clampDelta, stepBannerScale, stepFlash, stepSparks, type Spark } from './fx.js';
@@ -97,6 +97,10 @@ export class Arena {
   private drawnPose: [Pose | null, Pose | null] = [null, null];
   private drawnStyle: [FigureStyle | null, FigureStyle | null] = [null, null];
   private drawnShadowY: [number, number] = [NaN, NaN];
+  /** Whether each idle-gated layer was empty the last time it was painted (see repaint.ts). */
+  private trailEmpty: [boolean, boolean] = [true, true];
+  private projEmpty = true;
+  private fxEmpty = true;
   private prevProj: ProjDraw[] = [];
   private curProj: ProjDraw[] = [];
   private prevCam = VIEW_W / 2;
@@ -342,8 +346,10 @@ export class Arena {
    */
   private paintTrail(p: 0 | 1): void {
     const g = this.trails[p]!;
-    g.clear();
     const samples = this.trail[p];
+    if (!needsRepaint(samples.length === 0, this.trailEmpty[p])) return;
+    this.trailEmpty[p] = samples.length === 0;
+    g.clear();
     if (!samples.length) return;
     const { build, color } = this.style[p]!;
     for (const s of samples) {
@@ -503,13 +509,16 @@ export class Arena {
       this.figureDraws++;
       this.paintFighter(p, pose);
     }
-    this.projectiles.clear();
-    for (let i = 0; i < this.curProj.length; i++) {
-      const cur = this.curProj[i]!;
-      const prev = prevBySlot(this.prevProj, cur.slot) ?? cur;
-      const { x, y } = lerpPos(prev.x, prev.y, cur.x, cur.y, a);
-      this.projectiles.circle(x, y, 18).fill({ color: cur.color, alpha: 0.35 });
-      this.projectiles.circle(x, y, 10).fill({ color: 0xffffff });
+    if (needsRepaint(this.curProj.length === 0, this.projEmpty)) {
+      this.projEmpty = this.curProj.length === 0;
+      this.projectiles.clear();
+      for (let i = 0; i < this.curProj.length; i++) {
+        const cur = this.curProj[i]!;
+        const prev = prevBySlot(this.prevProj, cur.slot) ?? cur;
+        const { x, y } = lerpPos(prev.x, prev.y, cur.x, cur.y, a);
+        this.projectiles.circle(x, y, 18).fill({ color: cur.color, alpha: 0.35 });
+        this.projectiles.circle(x, y, 10).fill({ color: 0xffffff });
+      }
     }
     this.updateParallax(this.prevCam + (this.camX - this.prevCam) * a);
     this.applyCamera(this.prevCam + (this.camX - this.prevCam) * a, this.prevZoom + (this.camZoom - this.prevZoom) * a);
@@ -571,7 +580,10 @@ export class Arena {
       this.simElapsed += this.app.ticker.deltaMS;
       this.interpolate(alphaFor(this.simElapsed, this.span));
     }
-    // Sparks
+    // Sparks. An empty FX layer that was already empty last frame is left untouched.
+    const fxEmptyNow = this.flash <= 0 && this.sparks.length === 0;
+    if (!needsRepaint(fxEmptyNow, this.fxEmpty)) { this.stepBanner(dt); return; }
+    this.fxEmpty = fxEmptyNow;
     this.fx.clear();
     if (this.flash > 0) {
       this.fx.rect(-40, -40, VIEW_W + 80, VIEW_H + 80).fill({ color: 0xffffff, alpha: this.flash * 0.6 * flashScale(reducedMotion()) });
@@ -582,13 +594,16 @@ export class Arena {
       const t = sp.life / sp.max;
       this.fx.rect(sp.x - sp.size * t * 0.5, sp.y - sp.size * t * 0.5, sp.size * t, sp.size * t).fill({ color: sp.color, alpha: t });
     }
-    // Banner: punch-in then fade
-    if (this.banner.visible) {
-      this.banner.scale.set(stepBannerScale(this.banner.scale.x, dt));
-      this.bannerT -= dt;
-      if (this.bannerT < 20) this.banner.alpha = Math.max(0, this.bannerT / 20);
-      if (this.bannerT <= 0) this.banner.visible = false;
-    }
+    this.stepBanner(dt);
+  }
+
+  /** Banner: punch-in then fade. */
+  private stepBanner(dt: number): void {
+    if (!this.banner.visible) return;
+    this.banner.scale.set(stepBannerScale(this.banner.scale.x, dt));
+    this.bannerT -= dt;
+    if (this.bannerT < 20) this.banner.alpha = Math.max(0, this.bannerT / 20);
+    if (this.bannerT <= 0) this.banner.visible = false;
   }
 }
 

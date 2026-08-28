@@ -344,6 +344,8 @@ Hitstop freezes the sim for 8-12 frames on every hit (so `mixPose` blends a pose
 `samePose` and `sameStyle` compare the blended pose and the frame's colours, build and strike glow bit-exactly, and an unchanged figure is not rebuilt; the ground shadow is likewise rebuilt only when the fighter's drawn height changes.
 The comparison is exact rather than epsilon-based so nothing that moves at all is ever quantised away, and the freed frame time lands exactly on the frames that are busiest with sparks, screen shake and the impact push-in.
 The canvas carries `data-figure-draws` alongside `data-paints`, so the two counters separate "frames presented" from "figures rebuilt".
+The same gate covers the three layers that are empty for most of a match - each fighter's afterimage trail, the projectile layer and the FX layer (screen flash and sparks).
+`needsRepaint(nowEmpty, wasEmpty)` clears a layer on the frame it drains and then leaves it alone until something is drawn into it again, so a neutral exchange with no fireball, no ghost and no sparks issues no `Graphics.clear()` at all for those layers.
 
 Frame pacing (`src/render/pacer.ts`): Worker `frame` messages do not land on exact 16.67 ms boundaries, so resetting that elapsed counter to 0 on arrival would put the transport's jitter straight on screen - a late snapshot freezes the drawn motion until it arrives, an early one skips the drawn position forward to it.
 The counter instead carries the signed error into the next interval (`carryOver`), and `alphaFor` honours `ALPHA_SLACK` (a quarter frame, ~4 ms) of extrapolation either side of the segment, so a late snapshot is run slightly ahead of and an early one slightly behind the drawn segment.
