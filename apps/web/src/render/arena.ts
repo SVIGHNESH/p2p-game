@@ -10,6 +10,7 @@ import { carryOver } from './pacer.js';
 import { approach, cameraTarget, MIN_ZOOM } from './camera.js';
 import { shakeAdd, shakeInit, shakeStep } from './shake.js';
 import { drawnTurn, turnStep } from './turn.js';
+import { trailAlpha, trailPush, trailStep, trailWorthy, type TrailSample } from './trail.js';
 import { flashScale, reducedMotion, shakeScale } from '../ui/motion.js';
 import { clampDelta, stepBannerScale, stepFlash, stepSparks, type Spark } from './fx.js';
 
@@ -47,6 +48,9 @@ export class Arena {
   private camX = VIEW_W / 2;
   /** Camera zoom; pushes in when the fighters are close. */
   private camZoom = MIN_ZOOM;
+  private readonly trails = [new Graphics(), new Graphics()];
+  /** Live afterimage samples per fighter, emitted on fast sim frames and aged on the ticker. */
+  private trail: [TrailSample[], TrailSample[]] = [[], []];
   private readonly fighters = [new Graphics(), new Graphics()];
   private readonly boxes = [new Graphics(), new Graphics()];
   private readonly fx = new Graphics();
@@ -99,7 +103,7 @@ export class Arena {
     await this.app.init({ width: VIEW_W, height: VIEW_H, background: 0x0b0d12, antialias: true, resolution, autoDensity: true });
     host.appendChild(this.app.canvas);
     this.drawBackground();
-    this.world.addChild(this.bg, this.parallax, this.floor, this.projectiles, this.fighters[0]!, this.fighters[1]!, this.boxes[0]!, this.boxes[1]!, this.fx);
+    this.world.addChild(this.bg, this.parallax, this.floor, this.projectiles, this.trails[0]!, this.trails[1]!, this.fighters[0]!, this.fighters[1]!, this.boxes[0]!, this.boxes[1]!, this.fx);
     this.app.stage.addChild(this.world, this.banner);
     this.app.ticker.add(() => this.cosmetic());
   }
@@ -286,6 +290,13 @@ export class Arena {
     this.facing[p] = dir;
     if (this.snapTurn) this.turn[p] = dir;
 
+    // Afterimage: a fast step between two sim frames leaves a ghost of where the body just was.
+    const pv = this.prevPos[p]!;
+    const pp = this.prevPose[p];
+    if (this.seenFrame && pp && !reducedMotion() && trailWorthy(x - pv.x, y - pv.y, SNAP_DIST)) {
+      this.trail[p] = trailPush(this.trail[p], { x: pv.x, y: pv.y, scaleX: drawnTurn(this.turn[p]!, dir), pose: pp });
+    }
+
     // Boxes live in the fighter's own space so they ride the same interpolated position.
     const bx = this.boxes[p]!;
     bx.clear();
@@ -296,6 +307,35 @@ export class Arena {
       const pb = ch.pushbox;
       bx.rect(fx(pb.x, pb.w), -pb.y - pb.h, pb.w, pb.h).stroke({ color: 0xffffff, width: 1, alpha: 0.35 });
       if (mv) bx.rect(fx(mv.hitbox.x, mv.hitbox.w), -mv.hitbox.y - mv.hitbox.h, mv.hitbox.w, mv.hitbox.h).fill({ color: 0xff3b3b, alpha: 0.35 }).stroke({ color: 0xff3b3b, width: 2 });
+    }
+  }
+
+  /**
+   * Draw this fighter's afterimages: a stick silhouette of each live sample at its own fading
+   * alpha, in world coordinates (the trail Graphics does not ride the fighter's transform, since
+   * every sample sits at the position and facing it was emitted at).
+   */
+  private paintTrail(p: 0 | 1): void {
+    const g = this.trails[p]!;
+    g.clear();
+    const samples = this.trail[p];
+    if (!samples.length) return;
+    const { build, color } = this.style[p]!;
+    for (const s of samples) {
+      const a = trailAlpha(s.life);
+      if (a <= 0) continue;
+      const px = (v: number) => s.x + v * s.scaleX;
+      const pose = s.pose;
+      const shoulder = { x: pose.neck.x + pose.lean, y: pose.neck.y + 4 };
+      const seg = (from: Pt, to: Pt) =>
+        g.moveTo(px(from.x), s.y + from.y).lineTo(px(to.x), s.y + to.y)
+          .stroke({ color, width: build.limb, alpha: a, cap: 'round' });
+      seg(pose.hip, shoulder);
+      seg(shoulder, pose.handB);
+      seg(shoulder, pose.handF);
+      seg(pose.hip, pose.footB);
+      seg(pose.hip, pose.footF);
+      g.circle(px(pose.head.x + pose.lean * 0.6), s.y + pose.head.y, build.headR).fill({ color, alpha: a });
     }
   }
 
@@ -373,6 +413,7 @@ export class Arena {
         // Both fighters teleport back to their start marks, so ease-in would read as a lurch.
         this.snapCam = true;
         this.snapTurn = true;
+        this.trail = [[], []];
         this.showBanner(s[S_SUDDEN] ? 'FINAL' : `ROUND ${e.data + 1}`, 95);
         break;
       case 'round_end':
@@ -404,6 +445,7 @@ export class Arena {
       this.boxes[p]!.position.set(x, y);
       const curPose = this.curPose[p];
       if (!curPose || !this.style[p]) continue;
+      this.paintTrail(p);
       // A warp (round reset, throw) snaps the position, so the pose must snap with it rather than
       // smear the figure through a blend of two unrelated stances.
       const prevPose = this.prevPose[p];
@@ -467,6 +509,8 @@ export class Arena {
     // The facing turn runs on wall-clock time like the shake, and is instant under reduced motion.
     for (let p = 0 as 0 | 1; p < 2; p = (p + 1) as 0 | 1) {
       this.turn[p] = reducedMotion() ? this.facing[p]! : turnStep(this.turn[p]!, this.facing[p]!, this.app.ticker.deltaMS);
+      // Afterimages fade on wall-clock time, so the trail is the same length at any refresh rate.
+      this.trail[p] = reducedMotion() ? [] : trailStep(this.trail[p], this.app.ticker.deltaMS);
     }
     if (this.seenFrame) {
       this.simElapsed += this.app.ticker.deltaMS;
