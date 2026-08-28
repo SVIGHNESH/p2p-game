@@ -319,6 +319,8 @@ Screens:
    Music has its own volume (`gamep2p.musicVolume.v1`, integer 0..10, default 4, gain = 0.6*(step/10)^2 so it sits under the SFX); 0 stops the player outright and the Settings row applies and re-arms the track immediately.
    Nothing here is a user gesture, so the AudioContext starts suspended: the scheduler queues nothing and simply retries `resume()` each tick until the browser lets it run, which is the first key or click.
    Both synths are built from the two generators in `apps/web/src/audio/synth.ts` (`tone`, `noise`), which schedule on the audio clock - the round-start second note now uses that offset instead of a `setTimeout`, which drifted under main-thread load.
+   Both generators share one `envelope`: an exponential rise from silence to full gain over `ATTACK_S` (4 ms) before the decay, because a voice that opens at full gain on its first sample is a waveform discontinuity and is heard as a click in front of the sound - most obvious on the short, repeated cues (block, whiff, dash, menu clicks).
+   The attack is capped at a quarter of the sound's duration so it never softens a short one, and every ramp target stays above zero since an exponential ramp cannot reach it.
 
 Rendering: 1280x720 logical, scaled to fit, 60 fps.
 The sim advances at a fixed 60 Hz in the Worker while the display ticks at the monitor's rate, so the renderer interpolates between the last two snapshots (`src/render/interp.ts`): each ticker frame places the fighters, their boxes, the projectiles and the parallax camera `elapsed / 16.67 ms` of the way from the previous sim frame to the current one.

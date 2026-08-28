@@ -22,7 +22,40 @@ export interface SfxContext {
 }
 
 /**
- * One oscillator sweeping f0 -> f1 over `dur` seconds under an exponential decay to silence.
+ * Onset ramp, in seconds.
+ *
+ * Every voice used to open at full gain on its first sample (`setValueAtTime(gain, t)`), which is a
+ * discontinuity in the waveform and is heard as a click in front of the sound - most audible on the
+ * short, frequently repeated cues (block, whiff, dash, menu clicks) where the click is a real fraction
+ * of the sound. ~4 ms of rise removes it and is short enough that a hit still reads as an impact.
+ */
+export const ATTACK_S = 0.004;
+
+/** Exponential ramps cannot reach or leave zero, so silence is approximated. */
+const SILENT = 0.0001;
+
+/**
+ * Schedule an attack/decay gain envelope on `g`: a fast exponential rise from silence to `gain`,
+ * then the decay to silence over the remainder of `dur`.
+ *
+ * The attack is shortened for very short sounds so it never eats more than a quarter of them, and a
+ * non-positive duration falls back to the old instant-on behaviour (nothing audible is scheduled).
+ * Exponential ramps are used throughout so linear ramps stay reserved for the music crossfade.
+ */
+export function envelope(g: AudioParam, t: number, dur: number, gain: number): void {
+  const a = dur > 0 ? Math.min(ATTACK_S, dur / 4) : 0;
+  const peak = Math.max(gain, SILENT * 2);
+  if (a > 0) {
+    g.setValueAtTime(SILENT, t);
+    g.exponentialRampToValueAtTime(peak, t + a);
+  } else {
+    g.setValueAtTime(peak, t);
+  }
+  g.exponentialRampToValueAtTime(0.001, t + dur);
+}
+
+/**
+ * One oscillator sweeping f0 -> f1 over `dur` seconds under the shared attack/decay `envelope`.
  * `when` offsets the start from now, so a two-note cue is scheduled on the audio clock rather
  * than with setTimeout (which drifts under main-thread load).
  */
@@ -42,15 +75,14 @@ export function tone(
   o.type = type;
   o.frequency.setValueAtTime(f0, t);
   o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
-  g.gain.setValueAtTime(gain, t);
-  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  envelope(g.gain, t, dur, gain);
   o.connect(g);
   g.connect(dest);
   o.start(t);
   o.stop(t + dur);
 }
 
-/** A lowpassed burst of white noise with a linear fade baked into the buffer plus a decaying gain. */
+/** A lowpassed burst of white noise with a linear fade baked into the buffer, under the shared attack/decay `envelope`. */
 export function noise(ctx: SfxContext, dest: AudioNode, dur: number, gain: number, cutoff: number, when = 0): void {
   const t = ctx.currentTime + when;
   const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
@@ -63,8 +95,7 @@ export function noise(ctx: SfxContext, dest: AudioNode, dur: number, gain: numbe
   f.type = 'lowpass';
   f.frequency.value = cutoff;
   const g = ctx.createGain();
-  g.gain.setValueAtTime(gain, t);
-  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  envelope(g.gain, t, dur, gain);
   src.connect(f);
   f.connect(g);
   g.connect(dest);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { noise, tone, type SfxContext } from '../src/audio/synth.js';
+import { ATTACK_S, envelope, noise, tone, type SfxContext } from '../src/audio/synth.js';
 
 function spyCtx() {
   const starts: number[] = [];
@@ -24,6 +24,16 @@ function spyCtx() {
   return { ctx, starts, stops };
 }
 
+function recorder() {
+  const calls: [string, number, number][] = [];
+  const param = {
+    value: 0,
+    setValueAtTime(v: number, t: number) { calls.push(['set', t, v]); },
+    exponentialRampToValueAtTime(v: number, t: number) { calls.push(['exp', t, v]); },
+  } as unknown as AudioParam;
+  return { param, calls };
+}
+
 describe('synth', () => {
   it('schedules a tone on the audio clock, offset by `when`', () => {
     const { ctx, starts, stops } = spyCtx();
@@ -40,5 +50,37 @@ describe('synth', () => {
     expect(len).toBe(2400);
     noise(c, ctx.destination, 0, 0.5, 2000);
     expect(len).toBe(1);
+  });
+
+  it('opens every voice with a short exponential rise instead of a click', () => {
+    const ramps = recorder();
+    envelope(ramps.param, 5, 0.1, 0.4);
+    expect(ramps.calls).toEqual([
+      ['set', 5, 0.0001],
+      ['exp', 5.004, 0.4],
+      ['exp', 5.1, 0.001],
+    ]);
+  });
+
+  it('shortens the attack so it never eats more than a quarter of a very short sound', () => {
+    const ramps = recorder();
+    envelope(ramps.param, 0, 0.008, 0.2);
+    expect(ramps.calls[1]).toEqual(['exp', 0.002, 0.2]);
+    expect(ATTACK_S).toBeGreaterThan(0.002);
+  });
+
+  it('falls back to instant-on for a non-positive duration', () => {
+    const ramps = recorder();
+    envelope(ramps.param, 1, 0, 0.5);
+    expect(ramps.calls).toEqual([
+      ['set', 1, 0.5],
+      ['exp', 1, 0.001],
+    ]);
+  });
+
+  it('never ramps to zero, which an exponential ramp cannot reach', () => {
+    const ramps = recorder();
+    envelope(ramps.param, 0, 0.1, 0);
+    for (const c of ramps.calls) expect(c[2]).toBeGreaterThan(0);
   });
 });
