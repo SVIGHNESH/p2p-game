@@ -9,8 +9,15 @@ import {
   IN_RK,
   IN_RP,
   IN_UP,
+  MAX_PROJ,
   P1_BASE,
   P2_BASE,
+  PR_ACTIVE,
+  PR_OWNER,
+  PR_VX,
+  PR_X,
+  PROJ_BASE,
+  PROJ_SIZE,
   P_HP,
   P_FACING,
   P_STATE,
@@ -36,6 +43,16 @@ export const APPROACH_RANGE = 240;
 export const ANTI_AIR_RANGE = 130;
 /** How close the CPU has to be, while airborne, before its jump-in attack is worth pressing. */
 export const AIR_ATTACK_RANGE = 115;
+/**
+ * How close an incoming projectile has to be before the CPU blocks it (px).
+ *
+ * Every shipped projectile is a `mid`, so standing block (back, no down) covers all of them; the
+ * range is wide enough that the block is already up before the fastest one (13 px/frame) arrives
+ * even at the CPU's slowest reaction time.
+ */
+export const PROJ_BLOCK_RANGE = 200;
+/** Frames the CPU keeps holding back after spotting a projectile, so the block does not drop early. */
+export const PROJ_BLOCK_FRAMES = 12;
 /** Frames between decisions: the CPU cannot react faster than a human's ~10 frame reaction. */
 export const REACT_FRAMES = 10;
 
@@ -123,6 +140,24 @@ export function dirMask(dir: Move['motion'][number], facing: number): number {
 function canAct(s: Int32Array, base: number): boolean {
   const st = s[base + P_STATE]!;
   return st <= 3 || st === PState.Dash || st === PState.Backdash;
+}
+
+/**
+ * True when a projectile the CPU does not own is active, travelling toward it and close enough to
+ * matter. Until this existed the CPU walked straight into every fireball: `threatening` only looks
+ * at the opponent's state, and a projectile outlives the move that spawned it.
+ */
+export function projectileIncoming(s: Int32Array, base: number, me: 0 | 1): boolean {
+  const x = s[base + P_X]!;
+  for (let i = 0; i < MAX_PROJ; i++) {
+    const b = PROJ_BASE + i * PROJ_SIZE;
+    if (!s[b + PR_ACTIVE] || s[b + PR_OWNER] === me) continue;
+    const dx = x - s[b + PR_X]!;
+    // Approaching: the projectile's velocity points at the CPU.
+    if (Math.sign(dx) !== Math.sign(s[b + PR_VX]!)) continue;
+    if (Math.abs(dx) / FP_ONE <= PROJ_BLOCK_RANGE) return true;
+  }
+  return false;
 }
 
 /** True while the human is in the startup/active part of an attack, i.e. worth blocking. */
@@ -227,7 +262,7 @@ export class Cpu {
       // anyway, so finishing it would only press a button out of nowhere.
       this.hold = 0;
       this.queue.length = 0;
-      return threatening(s, foe) ? this.away(s, base, foe) : 0;
+      return threatening(s, foe) || projectileIncoming(s, base, me) ? this.away(s, base, foe) : 0;
     }
     // A committed motion outranks a new decision: the special only comes out if the whole
     // quarter-circle reaches the sim inside its 24 frame window.
@@ -240,7 +275,7 @@ export class Cpu {
     // one reaction, and an attack press is held only as long as the button needs to be down. Before
     // this the assignment below overwrote both, so every decision lasted exactly `react` frames.
     this.hold = -1;
-    this.held = this.decide(s, base, foe);
+    this.held = this.decide(s, base, foe, me);
     if (this.hold < 0) this.hold = this.t.react - 1;
     return this.held;
   }
@@ -267,7 +302,7 @@ export class Cpu {
     return s[foe + P_X]! > s[base + P_X]! ? IN_RIGHT : IN_LEFT;
   }
 
-  private decide(s: Int32Array, base: number, foe: number): number {
+  private decide(s: Int32Array, base: number, foe: number, me: 0 | 1): number {
     const dist = Math.abs(s[foe + P_X]! - s[base + P_X]!) / FP_ONE;
     const toward = this.toward(s, base, foe);
     const away = this.away(s, base, foe);
@@ -291,6 +326,14 @@ export class Cpu {
       if (this.antiAir.motion.length > 0) return this.startSpecial(this.antiAir, s[base + P_FACING]!);
       this.hold = PRESS_FRAMES;
       return this.antiAir.mask;
+    }
+
+    // A fireball on screen outranks everything else: it cannot be thrown, poked or anti-aired, and
+    // walking forward into it is the one decision that is always wrong. Blocked standing because
+    // every projectile in the game is a `mid`.
+    if (projectileIncoming(s, base, me)) {
+      this.hold = PROJ_BLOCK_FRAMES;
+      return away;
     }
 
     // Defence first: an incoming attack in range is blocked, sometimes crouch-blocked.

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createState, fp, IN_DOWN, IN_LEFT, IN_LK, IN_LP, IN_RIGHT, IN_RK, IN_RP, MAX_HP, P1_BASE, P2_BASE, parseCharacter, P_HP, P_MOVE, P_STATE, P_STATE_T, P_X, P_Y, S_PHASE, step, type Character } from '@gamep2p/sim';
+import { createState, fp, IN_DOWN, IN_LEFT, IN_LK, IN_LP, IN_RIGHT, IN_RK, IN_RP, MAX_HP, P1_BASE, P2_BASE, parseCharacter, P_HP, P_MOVE, PR_ACTIVE, PR_OWNER, PR_VX, PR_X, PROJ_BASE, P_STATE, P_STATE_T, P_X, P_Y, S_PHASE, step, type Character } from '@gamep2p/sim';
 import kaelJson from '@gamep2p/sim/characters/kael.json';
 import brakJson from '@gamep2p/sim/characters/brak.json';
-import { AIR_ATTACK_RANGE, ANTI_AIR_RANGE, APPROACH_RANGE, ATTACK_RANGE, CPU_TUNING, Cpu, dirMask, THROW_RANGE } from '../src/worker/cpu.js';
+import { AIR_ATTACK_RANGE, ANTI_AIR_RANGE, APPROACH_RANGE, ATTACK_RANGE, CPU_TUNING, Cpu, dirMask, PROJ_BLOCK_RANGE, THROW_RANGE } from '../src/worker/cpu.js';
 
 const KAEL: Character = parseCharacter(kaelJson);
 const BRAK: Character = parseCharacter(brakJson);
@@ -112,6 +112,49 @@ describe('Cpu', () => {
     const presses = masks.filter((m) => m & (IN_LP | IN_RP)).length;
     expect(presses).toBeLessThan(120);
   });
+  it('blocks an incoming projectile instead of walking into it', () => {
+    // P1 (owner 0) fires from the left at a CPU standing on the right, well outside poke range.
+    const s = fight(400, 400 + APPROACH_RANGE - 20);
+    s[PROJ_BASE + PR_ACTIVE] = 1;
+    s[PROJ_BASE + PR_OWNER] = 0;
+    s[PROJ_BASE + PR_X] = fp(400 + PROJ_BLOCK_RANGE - 40);
+    s[PROJ_BASE + PR_VX] = fp(7);
+    const masks = run(new Cpu(4, 'normal'), s, 200);
+    // Away is IN_RIGHT here (opponent is to the left), and blocking is standing: never crouch.
+    expect(masks.every((m) => (m & IN_RIGHT) !== 0)).toBe(true);
+    expect(masks.every((m) => (m & IN_DOWN) === 0)).toBe(true);
+    // Without the projectile the same state has it walking in instead.
+    s[PROJ_BASE + PR_ACTIVE] = 0;
+    expect(run(new Cpu(4, 'normal'), s, 200).some((m) => (m & IN_LEFT) !== 0)).toBe(true);
+  });
+
+  it('ignores its own projectiles and ones travelling away', () => {
+    const s = fight(400, 400 + APPROACH_RANGE - 20);
+    s[PROJ_BASE + PR_ACTIVE] = 1;
+    s[PROJ_BASE + PR_OWNER] = 1; // the CPU's own shot
+    s[PROJ_BASE + PR_X] = fp(400 + PROJ_BLOCK_RANGE - 40);
+    s[PROJ_BASE + PR_VX] = fp(7);
+    expect(run(new Cpu(4, 'normal'), s, 200).some((m) => (m & IN_LEFT) !== 0)).toBe(true);
+    // An enemy projectile that has already passed the CPU (moving further right) is no threat.
+    s[PROJ_BASE + PR_OWNER] = 0;
+    s[PROJ_BASE + PR_X] = fp(400 + APPROACH_RANGE + 10);
+    expect(run(new Cpu(4, 'normal'), s, 200).some((m) => (m & IN_LEFT) !== 0)).toBe(true);
+  });
+
+  it('actually blocks a fireball in the sim rather than eating it', () => {
+    // BRAK's boulder_toss against a CPU that has no character of its own, so the only thing that can
+    // save its HP is holding back at the right moment.
+    const s = createState(1);
+    s[S_PHASE] = FIGHT;
+    s[P1_BASE + P_X] = fp(300);
+    s[P2_BASE + P_X] = fp(700);
+    const cpu = new Cpu(11, 'normal');
+    // P1 rolls the quarter-circle then presses RP; the CPU only ever sees the projectile.
+    const script = [IN_DOWN, IN_DOWN, IN_DOWN | IN_RIGHT, IN_DOWN | IN_RIGHT, IN_RIGHT, IN_RIGHT, IN_RP, IN_RP];
+    for (let i = 0; i < 240; i++) step(s, [script[i] ?? 0, cpu.step(s, 1)], [BRAK, BRAK]);
+    expect(s[P2_BASE + P_HP]).toBe(MAX_HP);
+  });
+
 });
 
 describe('Cpu difficulty', () => {
@@ -241,5 +284,4 @@ describe('Cpu difficulty', () => {
     const masks = run(new Cpu(13, 'hard'), s, 400);
     expect(masks.every((m) => (m & (IN_LP | IN_RP)) !== (IN_LP | IN_RP))).toBe(true);
   });
-
 });
