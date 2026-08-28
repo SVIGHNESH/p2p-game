@@ -229,15 +229,41 @@ function startMove(s: Int32Array, p: 0 | 1, idx: number): void {
   clearDirHistory(s, b); // one motion = one special
 }
 
+// P_BUF_MOVE sentinel: a buffered throw has no move index of its own.
+const BUF_THROW = -2;
+
 function bufferPress(s: Int32Array, p: 0 | 1, input: number, ch: Character): void {
   const b = L.pbase(p);
   const st = s[b + L.P_STATE]!;
   if (st === PState.Attack || st === PState.Blockstun || st === PState.Getup || st === PState.Dash || st === PState.Backdash || st === PState.Jump) {
-    const idx = findMove(s, p, input, ch, false, null);
-    if (idx >= 0) { s[b + L.P_BUF_MOVE] = idx; s[b + L.P_BUF_T] = C.INPUT_BUFFER; }
+    const prev = s[b + L.P_PREV_IN]!;
+    const pressed = input & ~prev;
+    // Throw outranks a normal, same as in grounded neutral.
+    if ((input & I.IN_LP) && (input & I.IN_RP) && (pressed & (I.IN_LP | I.IN_RP)) && !(input & I.IN_DOWN)) {
+      s[b + L.P_BUF_MOVE] = BUF_THROW; s[b + L.P_BUF_T] = C.INPUT_BUFFER;
+    } else {
+      const idx = findMove(s, p, input, ch, false, null);
+      if (idx >= 0) { s[b + L.P_BUF_MOVE] = idx; s[b + L.P_BUF_T] = C.INPUT_BUFFER; }
+    }
   }
   if (s[b + L.P_BUF_T]! > 0) s[b + L.P_BUF_T] = s[b + L.P_BUF_T]! - 1;
   else s[b + L.P_BUF_MOVE] = -1;
+}
+
+function bufferReady(s: Int32Array, b: number): boolean {
+  return s[b + L.P_BUF_MOVE]! !== -1 && s[b + L.P_BUF_T]! > 0;
+}
+
+/** Start whatever the buffer holds - a move, or a throw via the BUF_THROW sentinel. Grounded only. */
+function startBuffered(s: Int32Array, p: 0 | 1): void {
+  const b = L.pbase(p);
+  const idx = s[b + L.P_BUF_MOVE]!;
+  if (idx === BUF_THROW) {
+    s[b + L.P_STATE] = PState.Throwing; s[b + L.P_STATE_T] = 0; s[b + L.P_VX] = 0; s[b + L.P_CROUCH] = 0;
+    s[b + L.P_BUF_MOVE] = -1; s[b + L.P_BUF_T] = 0;
+    return;
+  }
+  startMove(s, p, idx);
 }
 
 function setIdle(s: Int32Array, b: number): void {
@@ -388,7 +414,7 @@ function updatePlayer(s: Int32Array, p: 0 | 1, input: number, chars: Chars, ev: 
       if (t >= total) {
         if (!s[b + L.P_HIT_DONE]) ev('whiff', p, mi, x, y);
         setIdle(s, b);
-        if (s[b + L.P_BUF_MOVE]! >= 0 && s[b + L.P_BUF_T]! > 0) startMove(s, p, s[b + L.P_BUF_MOVE]!);
+        if (bufferReady(s, b)) startBuffered(s, p);
         return;
       }
       bufferPress(s, p, input, ch);
@@ -423,7 +449,7 @@ function updatePlayer(s: Int32Array, p: 0 | 1, input: number, chars: Chars, ev: 
   }
 
   // Buffered move fires first.
-  if (s[b + L.P_BUF_MOVE]! >= 0 && s[b + L.P_BUF_T]! > 0) { startMove(s, p, s[b + L.P_BUF_MOVE]!); return; }
+  if (bufferReady(s, b)) { startBuffered(s, p); return; }
   const idx = findMove(s, p, input, ch, false, null);
   if (idx >= 0) { startMove(s, p, idx); return; }
 

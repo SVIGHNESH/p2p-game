@@ -71,3 +71,49 @@ describe('landing input buffer', () => {
     expect(s[L.P1_BASE + L.P_MOVE]).toBe(idx('air_punch'));
   });
 });
+
+describe('buffered throw', () => {
+  const THROW = I.IN_LP | I.IN_RP;
+  // Plain RK is kael's roundhouse: 35 frames total, the longest plain-button recovery.
+  const RK_TOTAL = (() => { const m = KAEL.moves[idx('roundhouse')]!; return m.startup + m.active + m.recovery; })();
+
+  it('LP+RP pressed during attack recovery starts a throw on the first neutral frame', () => {
+    const { s, tick } = fightReady(220);
+    tick(I.IN_RK, 0);
+    tick(0, 0, RK_TOTAL - 4);
+    expect(s[L.P1_BASE + L.P_STATE]).toBe(PState.Attack);
+    tick(THROW, 0); // pressed inside the 4-frame buffer window before neutral
+    tick(0, 0, 3);
+    expect(s[L.P1_BASE + L.P_STATE]).toBe(PState.Throwing);
+  });
+
+  it('LP+RP during blockstun throws on wake-up instead of dropping the press', () => {
+    const { s, tick } = fightReady(220);
+    s[L.P1_BASE + L.P_STATE] = PState.Blockstun;
+    s[L.P1_BASE + L.P_STATE_T] = 0;
+    s[L.P1_BASE + L.P_BLOCKSTUN] = 10;
+    tick(0, 0, 7);
+    expect(s[L.P1_BASE + L.P_STATE]).toBe(PState.Blockstun);
+    tick(THROW, 0);
+    tick(0, 0, 3);
+    expect(s[L.P1_BASE + L.P_STATE]).toBe(PState.Throwing);
+    expect(s[L.P1_BASE + L.P_BUF_MOVE]).toBe(-1); // sentinel consumed, not stuck
+  });
+
+  it('a buffered throw expires with the rest of the buffer', () => {
+    const { s, tick } = fightReady(220);
+    tick(I.IN_RK, 0);
+    tick(THROW, 0); // pressed far too early
+    tick(0, 0, RK_TOTAL);
+    expect(s[L.P1_BASE + L.P_STATE]).toBe(PState.Idle);
+  });
+
+  it('crouching LP+RP does not buffer a throw', () => {
+    const { s, tick } = fightReady(220);
+    tick(I.IN_RK, 0);
+    tick(0, 0, RK_TOTAL - 4);
+    tick(THROW | I.IN_DOWN, 0);
+    tick(0, 0, 3);
+    expect(s[L.P1_BASE + L.P_STATE]).not.toBe(PState.Throwing);
+  });
+});
